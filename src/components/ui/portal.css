@@ -3,7 +3,14 @@
  * design-system: design.md · designed-as-app · enrichment: none
  * contrast: pass (40–41) · inherited system fonts preserved */
 .portal-shell { min-height: 100dvh; color: var(--color-ink); background: var(--color-paper); font-family: var(--font-body); }
-.portal-shell :is(a, button, input):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.portal-shell :is(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.portal-content { overflow-wrap: anywhere; }
+.portal-content :where(button, select, input:not([type=radio], [type=checkbox], [type=hidden], .sr-only)) { min-height: 44px; }
+.portal-content :where(button) { min-width: 44px; }
+.portal-content :is(a, button).bg-emerald-600 { background: var(--color-accent); color: var(--color-accent-ink); }
+.portal-content :is(a, button).bg-emerald-600:hover { background: var(--color-emerald-900); }
+.portal-content :is(a, button).text-red-400 { color: var(--color-error); }
+.portal-content :is(a, button).text-red-400:hover { background: var(--color-error-paper); }
 .portal-shell :is(h1, h2, h3) { font-family: var(--font-display); font-style: normal; overflow-wrap: anywhere; min-width: 0; }
 .portal-shell a, .portal-shell button { -webkit-tap-highlight-color: transparent; }
 .portal-shell button:disabled { opacity: .55; cursor: not-allowed; }
@@ -23,7 +30,7 @@
 .portal-menu-group a, .portal-sidebar-footer > :is(a, button) { display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: var(--space-2xs) var(--space-xs); border-radius: var(--radius-input); font-size: var(--text-sm); text-align: left; }
 .portal-menu-group a svg { flex-shrink: 0; }
 .portal-menu-group a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.portal-menu-group a[aria-current=page] { background: var(--color-paper-2); color: var(--color-accent); font-weight: 700; border-inline-start: 3px solid var(--color-accent); }
+.portal-menu-group a[aria-current=page], .portal-menu-group a[aria-current=page]:hover { background: var(--color-emerald-900); color: var(--color-accent-ink); font-weight: 650; }
 .portal-menu-group a:active, .portal-sidebar-footer > :is(a, button):active { background: var(--color-paper-2); }
 .portal-menu-empty { padding: var(--space-xs); font-size: var(--text-sm); color: var(--color-ink-2); }
 .portal-menu-empty button { min-height: 44px; color: var(--color-accent); text-decoration: underline; }
@@ -43,11 +50,27 @@
 .portal-breadcrumbs ol { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-xs); }
 .portal-breadcrumbs li { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; color: var(--color-ink-2); }
 .portal-breadcrumbs a { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; color: var(--color-accent); }
-.portal-breadcrumbs [aria-current=page] { white-space: nowrap; }
+.portal-breadcrumbs [aria-current=page] { font-weight: 600; }
+.portal-breadcrumbs svg { flex: none; }
 .portal-mobile-nav { position: fixed; inset-inline: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: var(--rule-thin) solid var(--color-rule); background: var(--color-surface); padding-bottom: env(safe-area-inset-bottom); }
 .portal-mobile-nav > :is(a, button) { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: var(--space-3xs); min-height: 64px; padding: var(--space-3xs); color: var(--color-ink-2); font-size: 11px; }
 .portal-mobile-nav span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.portal-mobile-nav [aria-current=page] { color: var(--color-accent); font-weight: 700; background: var(--color-paper-2); }
+@media (max-width: 22rem) {
+  .portal-mobile-nav > :is(a, button) { padding-inline: 1px; font-size: 10.5px; }
+}
+.portal-mobile-nav [aria-current] { color: var(--color-emerald-900); font-weight: 700; background: var(--color-emerald-50); }
+@media (max-width: 63.99rem) {
+  .portal-content h1 { font-size: clamp(1.5rem, 4vw, 1.875rem); line-height: 1.25; }
+  .portal-content :where(input:not([type=checkbox],[type=radio]), select, textarea) { font-size: 1rem; }
+  .portal-header { min-height: 60px; }
+  .portal-header-title small { display: none; }
+  .portal-breadcrumbs { margin: -.5rem 0 .5rem; }
+  .navigation-drawer .portal-brand { padding-right: 3.5rem; }
+}
+@media (max-height: 38rem) {
+  .portal-sidebar { overflow-y: auto; }
+  .portal-menu { flex: none; overflow-y: visible; }
+}
 .portal-dashboard { display: grid; gap: var(--space-md); }
 .portal-welcome { padding: var(--space-md); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-panel); background: var(--color-surface); }
 .portal-welcome h1 { font-size: clamp(1.5rem, 2vw + 1rem, 2rem); font-weight: 700; line-height: 1.25; }

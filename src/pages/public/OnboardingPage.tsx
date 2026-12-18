@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { SEOHead } from '../../components/public/SEOHead';
+import { fetchWrapper } from '../../providers/dataProvider';
+import { readJsonResponse } from '../../lib/api-response';
+import { getErrorMessage } from '../../lib/error-message';
 
 export function OnboardingPage() {
   const navigate = useNavigate();
@@ -10,6 +14,11 @@ export function OnboardingPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (name.trim().length < 2) {
+      setError('Masukkan nama lengkap minimal 2 karakter.');
+      return;
+    }
     if (!agreedTOS) {
       setError('Anda harus menyetujui Syarat & Ketentuan');
       return;
@@ -19,44 +28,39 @@ export function OnboardingPage() {
     setError(null);
 
     try {
-      // 1. Simpan consent
-      await fetch('/api/privacy/consent', {
+      const profile = await fetchWrapper('/api/profile/me', {
+        method: 'PUT',
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      if (!(await readJsonResponse(profile, '/api/profile/me')).data?.profile) {
+        throw new Error('Profil belum dapat disimpan. Silakan coba lagi.');
+      }
+      const consent = await fetchWrapper('/api/privacy/consent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ consentType: 'TOS', version: '1.0.0' }),
       });
-
-      // 2. Update profile
-      if (name.trim()) {
-        await fetch('/api/profile/me', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name }),
-        });
+      if (!(await readJsonResponse(consent, '/api/privacy/consent')).data?.consent) {
+        throw new Error('Persetujuan belum tercatat. Silakan coba lagi.');
       }
-
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true });
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('Gagal menyelesaikan onboarding');
-      }
+      setError(getErrorMessage(err, 'Pendaftaran belum selesai. Silakan coba lagi.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-xl">
-        <h2 className="text-2xl font-bold text-slate-900 text-center">Selamat Datang di LMS Kajian YTS</h2>
+    <div className="mx-auto max-w-xl px-4 py-8">
+      <SEOHead title="Lengkapi profil" />
+      <div className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-8">
+        <h1 className="text-center text-2xl font-bold">Lengkapi profil peserta</h1>
         <p className="mt-2 text-center text-sm text-slate-600">
           Lengkapi data profil Anda dan setujui Syarat & Ketentuan untuk melanjutkan.
         </p>
 
         {error && (
-          <div className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700">
+          <div role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700">
             {error}
           </div>
         )}
@@ -68,6 +72,7 @@ export function OnboardingPage() {
             </label>
             <input
               id="name"
+              autoComplete="name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -80,13 +85,14 @@ export function OnboardingPage() {
           <div className="flex items-start gap-3 mt-2">
             <input
               id="tos"
+              required
               type="checkbox"
               checked={agreedTOS}
               onChange={(e) => setAgreedTOS(e.target.checked)}
               className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
             />
             <label htmlFor="tos" className="text-sm text-slate-600">
-              Saya menyetujui <span className="font-semibold text-slate-900">Syarat & Ketentuan</span> serta <span className="font-semibold text-slate-900">Kebijakan Privasi</span> LMS Kajian YTS.
+              Saya menyetujui <Link to="/terms" target="_blank" className="font-semibold text-emerald-800 underline">Syarat & Ketentuan</Link> serta <Link to="/privacy" target="_blank" className="font-semibold text-emerald-800 underline">Kebijakan Privasi</Link> LMS Kajian YTS.
             </label>
           </div>
 

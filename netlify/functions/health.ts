@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import packageInfo from '../../package.json' with { type: 'json' };
 
 const healthHandler = async () => {
-  let dbStatus = 'disconnected';
+  let dbStatus: 'connected' | 'error';
   try {
     await db.execute(sql`SELECT 1`);
     dbStatus = 'connected';

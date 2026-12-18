@@ -1,5 +1,5 @@
-import { Component, Suspense, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Component, Suspense, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLocation, useNavigationType } from 'react-router-dom';
 
 class RouteErrorBoundary extends Component<{ path: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -12,7 +12,24 @@ class RouteErrorBoundary extends Component<{ path: string; children: ReactNode }
     return this.props.children;
   }
 }
+function RouteFocus() {
+  const { pathname, search, hash } = useLocation();
+  const navigation = useNavigationType();
+  // Filter keystrokes and "show more" update the URL inside the current page.
+  const agenda = new URLSearchParams(search).get('agenda');
+  const page = pathname + (agenda ? '?' + agenda : '');
+  const previous = useRef(page);
+  useLayoutEffect(() => {
+    if (page === previous.current) return;
+    previous.current = page;
+    if (hash || navigation === 'POP') return;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true });
+  }, [page, navigation, hash]);
+  return null;
+}
+
 export function RouteLoadingBoundary({ children }: { children: ReactNode }) {
   const location = useLocation();
-  return <RouteErrorBoundary path={location.pathname}><Suspense fallback={<p role="status" className="p-6 text-sm text-slate-600">Memuat halaman…</p>}>{children}</Suspense></RouteErrorBoundary>;
+  return <RouteErrorBoundary path={location.pathname}><Suspense fallback={<p role="status" className="p-6 text-sm text-slate-600">Memuat halaman…</p>}><RouteFocus />{children}</Suspense></RouteErrorBoundary>;
 }

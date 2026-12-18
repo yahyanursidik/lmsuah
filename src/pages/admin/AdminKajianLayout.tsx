@@ -59,9 +59,9 @@ export function AdminKajianLayout() {
         </div>
       </header>
 
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[14rem_minmax(0,1fr)]">
-        <aside className="lg:sticky lg:top-20 lg:self-start">
-          <nav aria-label="Navigasi program" className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white p-1.5 shadow-xs lg:flex-col">
+      <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <aside aria-label="Menu pengelolaan program" className="min-w-0 lg:sticky lg:top-20 lg:self-start">
+          <nav aria-label="Navigasi program" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200/80 bg-white p-1.5 shadow-xs sm:grid-cols-3 lg:grid-cols-1">
             {menuItems.map((item) => { 
               const Icon = item.icon; 
               const active = location.pathname === item.href; 
@@ -70,14 +70,14 @@ export function AdminKajianLayout() {
                   key={item.href} 
                   to={item.href} 
                   aria-current={active ? 'page' : undefined} 
-                  className={`inline-flex min-h-10 shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                  className={`inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                     active 
                       ? 'bg-emerald-50 border border-emerald-200/80 text-emerald-700 font-semibold shadow-2xs' 
                       : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 border border-transparent'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 ${active ? 'text-emerald-600' : 'text-slate-400'}`} aria-hidden="true" />
-                  <span>{item.label}</span>
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-600' : 'text-slate-400'}`} aria-hidden="true" />
+                  <span className="[overflow-wrap:anywhere]">{item.label}</span>
                 </Link>
               ); 
             })}

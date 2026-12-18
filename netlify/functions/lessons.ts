@@ -48,7 +48,7 @@ const materialSchema = z.object({
   markers: z.array(z.object({ timestamp: z.number().int().min(0).max(604800), title: z.string().trim().min(1).max(180), description: z.string().max(1000).optional() })).max(300).optional(),
 }).superRefine((material, context) => {
   if (material.type === 'youtube' && !extractYouTubeId(material.url)) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['url'], message: 'URL YouTube tidak valid' });
+    context.addIssue({ code: 'custom', path: ['url'], message: 'URL YouTube tidak valid' });
   }
 });
 
@@ -76,7 +76,7 @@ const quizSchema = z.object({
   }).refine(q => q.type !== 'true_false' || q.options.length === 2, 'Soal benar/salah harus memiliki dua opsi')).min(1, 'Kuis harus memiliki minimal satu soal'),
 });
 
-const lessonSchema = z.object({
+const lessonFields = z.object({
   programId: z.string().uuid().optional(),
   chapterId: z.string().uuid().nullable().optional(),
   title: z.string().trim().min(1).max(180),
@@ -84,13 +84,14 @@ const lessonSchema = z.object({
   sequence: z.number().int().min(1),
   date: z.string().refine(value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)), 'Tanggal tidak valid').optional(),
   description: z.string().trim().max(5000).optional(),
-  status: z.enum(['draft', 'published']).optional().default('draft'),
+  status: z.enum(['draft', 'published']),
   
   materials: z.array(materialSchema).optional(),
   quiz: quizSchema.nullable().optional(),
 });
 
-const lessonUpdateSchema = lessonSchema.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
+const lessonSchema = lessonFields.extend({ status: lessonFields.shape.status.default('draft') });
+const lessonUpdateSchema = lessonFields.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
 type LessonInput = z.infer<typeof lessonSchema>;
 type LessonMaterial = NonNullable<LessonInput['materials']>[number];
 type LessonQuiz = NonNullable<LessonInput['quiz']>;

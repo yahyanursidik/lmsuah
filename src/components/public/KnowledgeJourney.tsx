@@ -1,7 +1,9 @@
 import { ArrowRight, BookOpen, Bookmark, CalendarDays, ChartNoAxesColumnIncreasing, UserRoundPlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { usePublicAccess } from '@/lib/portal-settings';
 
 export function KnowledgeJourney({ catalog, isParticipant, isAdmin }: { catalog: string; isParticipant: boolean; isAdmin: boolean }) {
+  const { registrationClosed } = usePublicAccess();
   const shortcuts = [
     { title: 'Pilih program', description: 'Lihat kitab dan kurikulum.', href: catalog, icon: BookOpen },
     ...(isParticipant ? [
@@ -9,7 +11,7 @@ export function KnowledgeJourney({ catalog, isParticipant, isAdmin }: { catalog:
       { title: 'Progres & hasil kuis', description: 'Pantau yang sudah dipelajari.', href: '/belajar/progres', icon: ChartNoAxesColumnIncreasing },
     ] : [
       { title: 'Lihat jadwal', description: 'Temukan waktu dan lokasi kajian.', href: '/schedules', icon: CalendarDays },
-      ...(isAdmin ? [] : [{ title: 'Daftar sebagai peserta', description: 'Ikuti program dan simpan progres.', href: '/register', icon: UserRoundPlus }]),
+      ...(isAdmin || registrationClosed ? [] : [{ title: 'Daftar sebagai peserta', description: 'Ikuti program dan simpan progres.', href: '/register', icon: UserRoundPlus }]),
     ]),
   ];
 

@@ -22,15 +22,16 @@ import {
 const ALLOWED_FILTERS = ['status', 'title', 'slug', 'author'];
 const ALLOWED_SORTS = ['createdAt', 'updatedAt', 'title'];
 
-const bookSchema = z.object({
+const bookFields = z.object({
   slug: z.string().trim().min(1).max(160).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug kitab tidak valid'),
   title: z.string().trim().min(1).max(180),
   author: z.string().trim().max(180).optional(),
   description: z.string().trim().max(2000).optional(),
-  status: z.enum(['draft', 'published', 'archived']).optional().default('draft'),
+  status: z.enum(['draft', 'published', 'archived']),
 });
 
-const bookUpdateSchema = bookSchema.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
+const bookSchema = bookFields.extend({ status: bookFields.shape.status.default('draft') });
+const bookUpdateSchema = bookFields.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
 
 const booksHandler = async (request: Request) => {
   const url = new URL(request.url);

@@ -5,7 +5,7 @@ import * as schema from '../db/schema/index.js';
 import { hashCredentialPassword, verifyCompatiblePassword } from './password.js';
 import { getOAuthConfig } from './oauth-config.js';
 import { APIError } from 'better-auth/api';
-import { isSelfRegistrationAllowed } from './registration-policy.js';
+import { isSelfRegistrationAllowed } from './portal-policy.js';
 
 export { verifyCompatiblePassword } from './password.js';
 

@@ -1,5 +1,5 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Version review workbench · design-system: design.md */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useUploadsPending } from '../../lib/media-upload-state';
 import { useGetIdentity, useInvalidate, useList, useOne } from '@refinedev/core';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -41,39 +41,47 @@ export function AdminProgramRevisionsPage() {
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const [pdfLesson, setPdfLesson] = useState<string | null>(null);
   const [assetRevision, setAssetRevision] = useState(0);
-  const baseHash = useRef('');
-  const loaded = useRef('');
-  const current = useRef({ dirty, pending, actionNote }); current.current = { dirty, pending, actionNote };
-  const scope = useRef({ live: true, programId, selectedId, userId }); scope.current.programId = programId; scope.current.selectedId = selectedId; scope.current.userId = userId;
+  const [baseHash, setBaseHash] = useState('');
+  const [source, setSource] = useState<{ key: string; hash: string; note: string } | null>(null);
+  const scope = useRef({ live: true, programId, selectedId, userId });
+  useLayoutEffect(() => {
+    const active = { live: true, programId, selectedId, userId };
+    scope.current = active;
+    return () => { active.live = false; };
+  }, [programId, selectedId, userId]);
   const heading = useRef<HTMLHeadingElement>(null);
   const record = detail.result?.id === selectedId && detail.result.programId === programId ? detail.result : undefined;
-  useEffect(() => {
-    const result = detail.result;
-    if (!result || result.id !== selectedId || result.programId !== programId || !userId) return;
-    if (loaded.current !== `${userId}:${result.id}`) {
-      const cached = getCachedRevisionDraft(userId, result.id);
-      loaded.current = `${userId}:${result.id}`;
-      baseHash.current = cached?.expectedHash || result.contentHash;
-      setSnapshot(cached?.snapshot || structuredClone(result.snapshot));
-      setChangeNote(cached?.note || result.changeNote);
+  const sourceKey = record && userId ? `${userId}:${record.id}` : '';
+  // Reconcile a new server version without replacing unsaved edits on refetch.
+  if (record && sourceKey && (source?.key !== sourceKey || source.hash !== record.contentHash || source.note !== record.changeNote)) {
+    setSource({ key: sourceKey, hash: record.contentHash, note: record.changeNote });
+    if (source?.key !== sourceKey) {
+      const cached = getCachedRevisionDraft(userId, record.id);
+      setBaseHash(cached?.expectedHash || record.contentHash);
+      setSnapshot(cached?.snapshot || structuredClone(record.snapshot));
+      setChangeNote(cached?.note || record.changeNote);
       setActionNote(cached?.actionNote || '');
       setDirty(cached ? cached.dirty !== false : false);
       setPending(false);
       setFeedback(cached ? { error: false, message: 'Perubahan yang belum disimpan dipulihkan dari memori tab ini. Simpan draft untuk menyinkronkan ke server.' } : null);
-      heading.current?.focus();
-    } else if (!current.current.dirty && !current.current.pending && !current.current.actionNote) {
-      baseHash.current = result.contentHash; setSnapshot(structuredClone(result.snapshot)); setChangeNote(result.changeNote);
+    } else if (!dirty && !pending && !actionNote) {
+      setBaseHash(record.contentHash);
+      setSnapshot(structuredClone(record.snapshot));
+      setChangeNote(record.changeNote);
     }
-  }, [detail.result, selectedId, userId, programId]);
+  }
   useEffect(() => {
-    const lifecycle = scope.current;
-    lifecycle.live = true;
-    const warn = (event: BeforeUnloadEvent) => { if (current.current.dirty || current.current.actionNote.trim()) event.preventDefault(); };
-    window.addEventListener('beforeunload', warn); return () => { lifecycle.live = false; window.removeEventListener('beforeunload', warn); };
-  }, []);
-  const remember = (value: ProgramPublicationSnapshot, note: string, changed: boolean, reviewNote: string) => {
+    if (sourceKey) heading.current?.focus();
+  }, [sourceKey]);
+  useEffect(() => {
+    if (!dirty && !actionNote.trim()) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, actionNote]);
+  const remember = (value: ProgramPublicationSnapshot, note: string, changed: boolean, reviewNote: string, expectedHash = baseHash) => {
     if (!userId || !selectedId) return;
-    if (changed || reviewNote.trim()) cacheRevisionDraft(userId, selectedId, { snapshot: value, expectedHash: baseHash.current, note, actionNote: reviewNote, dirty: changed });
+    if (changed || reviewNote.trim()) cacheRevisionDraft(userId, selectedId, { snapshot: value, expectedHash, note, actionNote: reviewNote, dirty: changed });
     else removeCachedRevisionDraft(userId, selectedId);
   };
   const select = (id: string) => {
@@ -105,12 +113,12 @@ export function AdminProgramRevisionsPage() {
     setPending(true); setFeedback(null);
     const origin = { programId, revisionId: record.id, userId };
     try {
-      const response = await fetchWrapper(`/api/program-revisions/${record.id}`, { method: 'PATCH', body: JSON.stringify({ action, note, expectedHash: baseHash.current, ...(action === 'save' ? { snapshot } : {}) }) });
+      const response = await fetchWrapper(`/api/program-revisions/${record.id}`, { method: 'PATCH', body: JSON.stringify({ action, note, expectedHash: baseHash, ...(action === 'save' ? { snapshot } : {}) }) });
       const body = await response.json();
       if (!scope.current.live || scope.current.programId !== origin.programId || scope.current.selectedId !== origin.revisionId || scope.current.userId !== origin.userId) return;
       if (action === 'save') {
-        baseHash.current = body.data.contentHash; setSnapshot(body.data.snapshot); setDirty(false);
-        remember(body.data.snapshot, changeNote, false, actionNote);
+        setBaseHash(body.data.contentHash); setSnapshot(body.data.snapshot); setDirty(false);
+        remember(body.data.snapshot, changeNote, false, actionNote, body.data.contentHash);
       } else { setActionNote(''); removeCachedRevisionDraft(userId, record.id); }
       await refresh();
       if (['publish', 'restore'].includes(action)) await Promise.all(['programs', 'lessons', 'chapters', 'series', 'quizzes', 'transcripts'].map(resource => invalidate({ resource, invalidates: ['all'] })));
@@ -124,8 +132,8 @@ export function AdminProgramRevisionsPage() {
   const containsQuiz = Boolean(record?.snapshot.lessons.some(lesson => lesson.quiz?.isPublished));
   const canApprove = abilities.canReviewPrograms && abilities.canReviewLessons && (!containsQuiz || abilities.canReviewQuizzes) && !ownEdits;
   const canPublish = abilities.canPublishPrograms && abilities.canPublishLessons && (!containsQuiz || abilities.canPublishQuizzes);
-  const isLoaded = Boolean(record && loaded.current === `${userId}:${record.id}`);
-  const conflict = Boolean(record && isLoaded && baseHash.current && record.contentHash !== baseHash.current && dirty);
+  const isLoaded = Boolean(sourceKey && source?.key === sourceKey);
+  const conflict = Boolean(record && isLoaded && baseHash && record.contentHash !== baseHash && dirty);
   const editing = record?.status === 'draft' && abilities.canEditPrograms && !pending && !!userId;
   const fallbackBooks = snapshot?.series.flatMap(group => group.books) || [];
   if (capabilities.query.isLoading) return <p role="status">Memeriksa alur revisi program…</p>;
@@ -140,7 +148,7 @@ export function AdminProgramRevisionsPage() {
       {selectedId && (detail.query.isLoading || !record) && !detail.query.isError && <p role="status">Memuat snapshot revisi…</p>}
       {selectedId && detail.query.isError && <ErrorAlert message="Snapshot revisi gagal dimuat atau akses ditolak." onRetry={() => detail.query.refetch()} />}
       {record && snapshot && isLoaded && <section className="space-y-5 border-t border-slate-200 pt-5"><header><h3 className="text-lg font-bold">Versi {record.version} · {statusLabels[record.status] || record.status}</h3><p role="status" className="mt-2 text-sm text-slate-600">{pending ? 'Menyimpan tindakan…' : dirty ? 'Perubahan belum disimpan di server; hanya tersimpan sementara di memori tab ini.' : record.status === 'draft' ? 'Draft server tersimpan. Perubahan belum terlihat di publik.' : 'Snapshot ini hanya dibaca dan tidak dapat diubah setelah pengajuan.'}</p></header>
-        {conflict && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">Draft server berubah sejak Anda mulai menyunting. Draft lokal dipertahankan dan tidak akan menimpa server diam-diam. <button className={`${button} mt-2`} onClick={() => { if (!window.confirm('Abaikan perubahan lokal dan muat isi draft server?')) return; removeCachedRevisionDraft(userId, record.id); baseHash.current = record.contentHash; setSnapshot(structuredClone(record.snapshot)); setChangeNote(record.changeNote); setActionNote(''); setDirty(false); }}>Muat isi server</button></div>}
+        {conflict && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">Draft server berubah sejak Anda mulai menyunting. Draft lokal dipertahankan dan tidak akan menimpa server diam-diam. <button className={`${button} mt-2`} onClick={() => { if (!window.confirm('Abaikan perubahan lokal dan muat isi draft server?')) return; removeCachedRevisionDraft(userId, record.id); setBaseHash(record.contentHash); setSnapshot(structuredClone(record.snapshot)); setChangeNote(record.changeNote); setActionNote(''); setDirty(false); }}>Muat isi server</button></div>}
         <label className="block text-sm font-semibold">Ringkasan perubahan draft<textarea disabled={!editing} className={`${field} py-2`} rows={2} maxLength={2000} value={changeNote} onChange={event => { setChangeNote(event.target.value); setDirty(true); remember(snapshot, event.target.value, true, actionNote); }} /></label>
         {catalog.query.isError && <p role="alert" className="text-sm text-amber-800">Katalog kitab belum dimuat. Rujukan yang tersimpan tetap dipertahankan; muat ulang katalog sebelum menambahkan kitab baru.</p>}
         <RevisionSnapshotEditor value={snapshot} readOnly={!editing} abilities={abilities} catalog={catalog.query.isError ? fallbackBooks : catalog.result.data} persistedLessonIds={record.snapshot.lessons.map(lesson => lesson.id)} assetRevision={assetRevision} onManagePdf={setPdfLesson} onChange={next => { setSnapshot(next); setDirty(true); remember(next, changeNote, true, actionNote); }} />

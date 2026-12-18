@@ -6,6 +6,8 @@ import { getUserBookmarks, getUserNotes } from '@/lib/userStore';
 import { useLearningData } from '@/lib/useLearningData';
 import { LearningSyncNotice } from '@/components/ui/LearningSyncNotice';
 import { DashboardState } from '@/components/ui/DashboardState';
+import { readPreferences } from '@/lib/learning-preferences';
+import { agendaTimeText } from '@/lib/public-discovery';
 import { formatAgendaDate, getAgendaStream, getUpcomingAgenda } from '@/lib/public-home';
 import { isSafeStreamUrl } from '../../../shared/schedule-stream';
 import { useParticipantPortalData } from './useParticipantPortalData';
@@ -53,7 +55,13 @@ export function DashboardPage() {
   const savedProgress = next && progressById.get(next.id);
   const position = savedProgress?.lastPositionSeconds || 0;
   const program = next?.programId ? programById.get(next.programId) : undefined;
-  const nextSchedule = getUpcomingAgenda(schedules)[0];
+  const preferences = readPreferences(userId);
+  const agendas = getUpcomingAgenda(schedules);
+  const nextSchedule = agendas[0];
+  const followedAgenda = accountReady && preferences.scheduleReminder && !schedulesError
+    ? agendas.find(item => item.programId && followedIds.has(item.programId)) : undefined;
+  const remaining = accountReady && contentReady && preferences.progressReminder
+    ? validLessons.filter(item => followedIds.has(item.programId) && !progressById.get(item.id)?.isCompleted).length : 0;
   const stream = nextSchedule ? getAgendaStream(nextSchedule) : undefined;
   const refreshing = !!(isRefreshing || announcementsQuery.isFetching || learning.loading);
   const refresh = () => { void refetch(); void announcementsQuery.refetch(); if (userId) void learning.refresh(); };
@@ -72,6 +80,12 @@ export function DashboardPage() {
       </button>
     </header>
     <LearningSyncNotice {...learning} />
+    {(followedAgenda || remaining > 0) && <nav aria-label="Pengingat belajar" className="flex flex-wrap gap-x-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-1">
+      {followedAgenda && <Link className="dash-link" to={'/belajar/jadwal?' + new URLSearchParams({ agenda: followedAgenda.id })}>
+        <CalendarDays size={16} aria-hidden="true" /> Kajian yang diikuti · {followedAgenda.title}, {formatAgendaDate(followedAgenda.date)}
+      </Link>}
+      {remaining > 0 && <Link className="dash-link" to="/belajar/progres">{remaining} pertemuan belum selesai <ArrowRight size={16} aria-hidden="true" /></Link>}
+    </nav>}
     <div className="dash-grid">
       <section className="dash-panel dash-panel--learning" aria-labelledby="learning-next">
         <h2 id="learning-next">Langkah belajar berikutnya</h2>
@@ -94,7 +108,7 @@ export function DashboardPage() {
       <section className="dash-panel dash-panel--agenda" aria-labelledby="participant-agenda">
         <div className="dash-panel-head"><h2 id="participant-agenda">Agenda terdekat</h2><Link className="dash-link" to="/belajar/jadwal">Semua jadwal</Link></div>
         {nextSchedule ? <>
-          <p className="dash-meta"><time dateTime={nextSchedule.date}>{formatAgendaDate(nextSchedule.date)}</time>{nextSchedule.startTime && ' · ' + nextSchedule.startTime + ' WIB'}</p>
+          <p className="dash-meta"><time dateTime={nextSchedule.date}>{formatAgendaDate(nextSchedule.date)}</time>{nextSchedule.startTime && ' · ' + agendaTimeText(nextSchedule)}</p>
           <h3 className="dash-lead-title">{nextSchedule.title}</h3>
           {nextSchedule.venueName && <p className="dash-meta">{nextSchedule.venueName}</p>}
           {nextSchedule.status === 'Pindah Lokasi' && <p className="dash-meta">Lokasi berubah</p>}

@@ -156,6 +156,19 @@ describe('Public and participant discovery', () => {
     expect(screen.queryByRole('heading', { name: 'Pertemuan thaharah' })).toBeNull();
   });
 
+  it('menyimpan tanggal di URL, mempertahankannya saat kembali dan menyediakan kalender', () => {
+    show('/schedules');
+    fireEvent.change(screen.getByLabelText('Tanggal kajian'), { target: { value: '2099-01-02' } });
+    expect(screen.getByTestId('route').textContent).toBe('/schedules?tanggal=2099-01-02');
+    expect(screen.queryByRole('heading', { name: 'Agenda pindah lokasi' })).toBeNull();
+    clickLink('Pertemuan thaharah');
+    expect(href('Kembali ke daftar agenda')).toBe('/schedules?tanggal=2099-01-02');
+    expect(href(/Unduh kalender/)).toContain('data:text/calendar');
+    clickLink('Kembali ke daftar agenda');
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus filter' }));
+    expect(screen.getByRole('heading', { name: 'Agenda pindah lokasi' })).toBeDefined();
+  });
+
   it('loads a shared agenda without fetching the archive and links to both details', () => {
     show('/schedules?agenda=' + ids.next);
     expect(state.one).toHaveBeenCalledWith(expect.objectContaining({ resource: 'schedules', id: ids.next }));

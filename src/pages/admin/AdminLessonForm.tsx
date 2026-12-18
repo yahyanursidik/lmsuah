@@ -3,7 +3,7 @@ import { useCreate, useList, useOne, useUpdate } from '@refinedev/core';
 import { useDialog } from '../../components/ui/useDialog';
 import { ErrorAlert } from '../../components/public/UIStates';
 import { AlertCircle, CalendarDays, LoaderCircle, Save, X } from 'lucide-react';
-import { useForm, type SubmitHandler } from 'react-hook-form';
+import { useForm, useWatch, type SubmitHandler } from 'react-hook-form';
 
 interface MeetingFormData {
   programId: string;
@@ -40,13 +40,12 @@ export function AdminLessonForm({ lessonId, onClose: closeParent, onSuccess, pro
   const { mutate: updateLesson, mutation: updateMutation } = useUpdate();
   const [manualSlug, setManualSlug] = useState(false);
   const baseRevision = useRef<string | undefined>(undefined);
-  const { register, handleSubmit, reset, watch, setValue, formState: { isDirty, dirtyFields } } = useForm<MeetingFormData>({
+  const { register, handleSubmit, reset, control, setValue, formState: { isDirty, dirtyFields } } = useForm<MeetingFormData>({
     defaultValues: { programId: programId || '', chapterId: chapterId || '', title: '', slug: '', sequence: nextSequence, date: '', description: '', status: 'draft' },
   });
   const isSaving = Boolean(createMutation.isPending || updateMutation.isPending);
-  const dialog = useDialog({ onClose: closeParent, pending: isSaving, dirty: isDirty });
-  const onClose = dialog.close;
-  const selectedProgram = watch('programId');
+  const { ref: dialogRef, close: onClose } = useDialog({ onClose: closeParent, pending: isSaving, dirty: isDirty });
+  const selectedProgram = useWatch({ control, name: 'programId' });
   const programs = useList<{ id: string; title: string }>({ resource: 'programs', pagination: { mode: 'off' }, queryOptions: { enabled: !programId } });
   const chapters = useList<{ id: string; title: string }>({ resource: 'chapters', filters: [{ field: 'programId', operator: 'eq', value: selectedProgram }], pagination: { mode: 'off' }, queryOptions: { enabled: !!selectedProgram } });
   const meetings = useList<{ id: string; sequence: number }>({ resource: 'lessons', filters: [{ field: 'programId', operator: 'eq', value: selectedProgram }], pagination: { mode: 'off' }, queryOptions: { enabled: !programId && !isEditing && !!selectedProgram } });
@@ -60,7 +59,7 @@ export function AdminLessonForm({ lessonId, onClose: closeParent, onSuccess, pro
     }
   }, [lessonQuery.result, reset, isDirty, programId]);
 
-  const title = watch('title');
+  const title = useWatch({ control, name: 'title' });
   useEffect(() => { if (!isEditing && !manualSlug) setValue('slug', normalizeSlug(title)); }, [isEditing, manualSlug, setValue, title]);
 
   const onSubmit: SubmitHandler<MeetingFormData> = (values) => {
@@ -73,13 +72,13 @@ export function AdminLessonForm({ lessonId, onClose: closeParent, onSuccess, pro
   };
 
   return (
-    <div ref={dialog.ref} tabIndex={-1} className="fixed inset-0 z-[120] flex items-end justify-center bg-white/85 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="meeting-form-title">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[120] flex items-end justify-center bg-white/85 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="meeting-form-title">
       <div className="max-h-[94dvh] w-full overflow-y-auto rounded-t-2xl border border-slate-700 bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl">
         <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
           <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-600">Data pertemuan</p><h2 id="meeting-form-title" className="mt-1 text-lg font-bold text-slate-900">{isEditing ? 'Edit pertemuan' : 'Tambah pertemuan'}</h2><p className="mt-1 text-xs text-slate-500">Materi dan kuis ditambahkan langsung dari kartu pertemuan setelah data ini tersimpan.</p></div>
           <button type="button" onClick={onClose} disabled={isSaving} aria-label="Tutup" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"><X className="h-4 w-4" /></button>
         </header>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 p-5 sm:p-6">
+        <form onSubmit={event => handleSubmit(onSubmit)(event)} className="space-y-5 p-5 sm:p-6">
           {lessonQuery.query.isError && <ErrorAlert message="Data pertemuan gagal dimuat. Jangan simpan sebelum berhasil dimuat." onRetry={() => lessonQuery.query.refetch()} />}
           <fieldset disabled={isSaving || (isEditing && (lessonQuery.query.isLoading || lessonQuery.query.isError || !lessonQuery.result))} className="contents">
           {!programId && <label className="block text-sm font-semibold text-slate-700">Program *<select required {...register('programId', { onChange: () => setValue('chapterId', '') })} className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 px-3"><option value="">Pilih program</option>{programs.result.data.map(program => <option key={program.id} value={program.id}>{program.title}</option>)}</select></label>}

@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { getProgramProgress } from "@/lib/userStore";
+import { DashboardState } from "@/components/ui/DashboardState";
 import { useLearningData } from "@/lib/useLearningData";
 import { LearningSyncNotice } from "@/components/ui/LearningSyncNotice";
 import {
@@ -19,7 +20,7 @@ import {
 export function MyProgramsPage() {
   const { data: identity } = useGetIdentity<{ id: string }>();
   const userId = identity?.id || "";
-  const { programs, lessons, isLoading } = useParticipantPortalData();
+  const { programs, lessons, isLoading, isError, refetch, isRefreshing } = useParticipantPortalData({ includeAgenda: false });
   const learning = useLearningData(userId);
   const enrollments = learning.enrollments;
   const [query, setQuery] = useState("");
@@ -42,18 +43,13 @@ export function MyProgramsPage() {
     const info = getProgramProgress(userId, programLessons);
     const matchesQuery = `${program.title} ${program.description || ""}`
       .toLowerCase()
-      .includes(query.toLowerCase());
+      .includes(query.trim().toLowerCase());
     if (!matchesQuery) return false;
     if (filter === "mine") return enrolledIds.has(program.id);
     if (filter === "completed")
       return programLessons.length > 0 && info.percentage === 100;
     return !enrolledIds.has(program.id);
   });
-
-  const toggleProgram = (programId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    void learning.follow(programId);
-  };
 
   return (
     <div className="space-y-6">
@@ -112,8 +108,12 @@ export function MyProgramsPage() {
           </div>
         </div>
       </section>
-      {isLoading && programs.length === 0 ? (
-        <div className="h-64 animate-pulse rounded-xl bg-stone-200 motion-reduce:animate-none" />
+      {isError ? <DashboardState error="Daftar kajian belum dapat dimuat." busy={isRefreshing} onRetry={refetch} />
+      : isLoading || learning.loading ? (
+        <DashboardState loading="Memuat kajian…" />
+      ) : learning.error ? null : visible.length === 0 && query.trim() ? (
+        <div className="py-6 text-center"><p role="status">Tidak ada kajian yang cocok.</p>
+          <button type="button" className="portal-button mt-3" onClick={() => setQuery("")}>Hapus pencarian</button></div>
       ) : visible.length > 0 ? (
         <div className="grid gap-4 xl:grid-cols-2">
           {visible.map((program) => {
@@ -121,10 +121,9 @@ export function MyProgramsPage() {
             const info = getProgramProgress(userId, programLessons);
             const enrolled = enrolledIds.has(program.id);
             return (
-              <Link
+              <article
                 key={program.id}
-                to={`/belajar/program/${program.id}`}
-                className="flex min-w-0 flex-col rounded-2xl border border-stone-200 bg-white p-5 hover:border-emerald-500 hover:shadow-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                className="flex min-w-0 flex-col rounded-2xl border border-stone-200 bg-white p-5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -135,7 +134,7 @@ export function MyProgramsPage() {
                       {enrolled ? "Diikuti" : "Tersedia"}
                     </span>
                     <h2 className="mt-3 break-words text-lg font-bold text-slate-950 group-hover:text-emerald-800">
-                      {program.title}
+                      <Link to={`/belajar/program/${program.id}`} className="hover:underline">{program.title}</Link>
                     </h2>
                   </div>
                   <BookOpen className="h-5 w-5 shrink-0 text-emerald-800" />
@@ -160,21 +159,21 @@ export function MyProgramsPage() {
                     />
                   </div>
                 </div>
-                <div className="mt-auto flex flex-col gap-2 pt-5 sm:flex-row">
+                <div className="mt-auto flex flex-col flex-wrap gap-2 pt-5 sm:flex-row">
                   <button
                     type="button"
-                    onClick={(e) => toggleProgram(program.id, e)}
+                    onClick={() => void learning.follow(program.id)}
                     disabled={learning.pending || learning.loading}
                     className={`inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg px-4 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${enrolled ? "border border-stone-300 text-slate-700 hover:bg-stone-100" : "bg-emerald-700 text-white hover:bg-emerald-800"}`}
                   >
                     {enrolled ? "Berhenti mengikuti" : "Ikuti kajian"}
                   </button>
-                  <span className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 pointer-events-none">
+                  <Link to={`/belajar/program/${program.id}`} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800">
                     Lihat daftar pertemuan{" "}
                     <ChevronRight className="h-3.5 w-3.5" />
-                  </span>
+                  </Link>
                 </div>
-              </Link>
+              </article>
             );
           })}
         </div>

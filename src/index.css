@@ -2,6 +2,15 @@
 @import "tailwindcss";
 @import "./components/ui/program-workspace.css";
 
+/* The workbench uses these Tailwind steps for captions and tinted actions. */
+@theme {
+  --color-slate-400: #596a7f;
+  --color-slate-500: #506074;
+  --color-stone-400: #69635e;
+  --color-stone-500: #625d57;
+  --color-emerald-600: #007350;
+}
+
 @layer base {
   :root {
     /* Hallmark Color Tokens - Warm Editorial & Deep Emerald Palette */
@@ -68,9 +77,19 @@
 }
 
 @layer base {
-  html,
-  body {
-    overflow-x: clip;
+  html {
+    scroll-padding-block: 5.5rem calc(4.75rem + env(safe-area-inset-bottom));
+  }
+  @media (min-width: 64rem) {
+    html { scroll-padding-block-end: 1.5rem; }
+  }
+  :where(button, a[href], summary, select, label[for], input:is([type=checkbox], [type=radio])) {
+    cursor: pointer;
+  }
+  :disabled, [aria-disabled="true"] { cursor: not-allowed; }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
   }
 
   * {
@@ -81,6 +100,14 @@
     color: hsl(var(--foreground));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
   }
 }
 

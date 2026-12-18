@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 export function useDialog({ open = true, pending = false, dirty = false, onClose }: { open?: boolean; pending?: boolean; dirty?: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const state = useRef({ pending, dirty, onClose });
-  state.current = { pending, dirty, onClose };
+  useLayoutEffect(() => {
+    state.current = { pending, dirty, onClose };
+  }, [pending, dirty, onClose]);
   const close = useCallback(() => {
     if (state.current.pending) return;
     if (state.current.dirty && !window.confirm('Perubahan belum disimpan. Tutup formulir dan abaikan perubahan?')) return;
@@ -26,6 +28,7 @@ export function useDialog({ open = true, pending = false, dirty = false, onClose
     const focusable = () => [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')].filter(node => node.getClientRects().length && !node.closest('[hidden]'));
     const frame = requestAnimationFrame(() => (focusable()[0] || dialog).focus());
     const keydown = (event: KeyboardEvent) => {
+      if (dialog.querySelector('[role="dialog"][aria-modal="true"],dialog[open]')) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); }
       if (event.key !== 'Tab') return;
       const items = focusable(); const first = items[0]; const last = items[items.length - 1];

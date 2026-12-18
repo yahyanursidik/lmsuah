@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { isSafeStreamUrl } from '../../shared/schedule-stream';
 import type { ScheduleItem, Venue } from '../mock/publicData';
 import type { PublicProgramSummary } from '../types';
-import { getUpcomingAgenda, PUBLIC_SEARCH_LIMIT } from './public-home';
+import { agendaZone, getUpcomingAgenda, PUBLIC_SEARCH_LIMIT, validAgendaDate } from './public-home';
+export { validAgendaDate } from './public-home';
 
 export type DiscoveryProgram = PublicProgramSummary & { status: string; instructor?: string | null };
 export type DiscoveryVenue = Venue & {
@@ -148,20 +149,15 @@ const fullAgendaDate = new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 });
 
-export function validAgendaDate(date: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
-  const day = new Date(date + 'T00:00:00Z');
-  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date ? day : undefined;
-}
-
 export function agendaDateText(date: string) {
   const day = validAgendaDate(date);
   return day ? fullAgendaDate.format(day) : date?.trim() || 'Tanggal menyusul';
 }
 
-export function agendaTimeText(schedule: Pick<ScheduleItem, 'startTime' | 'endTime' | 'time'>) {
+export function agendaTimeText(schedule: Pick<ScheduleItem, 'startTime' | 'endTime' | 'time' | 'timezone'>) {
   const value = schedule.time?.trim() || [schedule.startTime, schedule.endTime].filter(Boolean).join(' – ');
-  return value ? value + (/\bWIB\b/i.test(value) ? '' : ' WIB') : 'Waktu menyusul';
+  const label = agendaZone(schedule.timezone)?.label || schedule.timezone;
+  return value ? value + (/\b(WIB|WITA|WIT)\b/i.test(value) ? '' : ' ' + label) : 'Waktu menyusul';
 }
 
 export function agendaRows<T extends AgendaRow>(items: readonly T[], view: AgendaView, now = new Date()) {

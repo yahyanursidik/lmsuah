@@ -6,10 +6,10 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from './utils/validation.js';
 import { hashCredentialPassword } from './utils/password.js';
-import { isSelfRegistrationAllowed } from './utils/registration-policy.js';
+import { isSelfRegistrationAllowed } from './utils/portal-policy.js';
 
 const registerSchema = z.object({
-  name: z.string().min(2, 'Nama minimal 2 karakter'),
+  name: z.string().trim().min(2, 'Nama minimal 2 karakter'),
   email: z.string().email('Format email tidak valid'),
   phone: z.string().optional().default(''),
   password: z.string().min(6, 'Password minimal 6 karakter'),
@@ -52,44 +52,24 @@ const registerHandler = async (request: Request) => {
   const now = new Date();
   const passwordHash = await hashCredentialPassword(body.password);
 
-  // 1. Simpan user utama
-  await db.insert(user).values({
-    id: userId,
-    name: body.name,
-    email: normalizedEmail,
-    emailVerified: false,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  // 2. Simpan kredensial password
-  await db.insert(account).values({
-    id: `acc_${userId}`,
-    accountId: userId,
-    providerId: 'credential',
-    userId: userId,
-    password: passwordHash,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  // 3. Simpan profil tambahan (termasuk nomor HP/WA)
-  await db.insert(profiles).values({
-    authUserId: userId,
-    name: body.name,
-    email: normalizedEmail,
-    phone: body.phone || null,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  // 4. Tetapkan role peserta
-  await db.insert(userRoles).values({
-    userId: userId,
-    roleId: 'participant',
-    assignedBy: null,
-    assignedAt: now,
-  });
+  // Satu transaksi agar email dapat dipakai kembali jika penyimpanan profil atau peran gagal.
+  await db.batch([
+    db.insert(user).values({
+      id: userId, name: body.name, email: normalizedEmail, emailVerified: false,
+      createdAt: now, updatedAt: now,
+    }),
+    db.insert(account).values({
+      id: `acc_${userId}`, accountId: userId, providerId: 'credential', userId,
+      password: passwordHash, createdAt: now, updatedAt: now,
+    }),
+    db.insert(profiles).values({
+      authUserId: userId, name: body.name, email: normalizedEmail, phone: body.phone || null,
+      createdAt: now, updatedAt: now,
+    }),
+    db.insert(userRoles).values({
+      userId, roleId: 'participant', assignedBy: null, assignedAt: now,
+    }),
+  ]);
 
   return {
     success: true,

@@ -6,6 +6,7 @@ import { getProgramProgress } from "@/lib/userStore";
 import { useLearningData } from "@/lib/useLearningData";
 import { LearningSyncNotice } from '@/components/ui/LearningSyncNotice';
 import { ParticipantAssessments } from './ParticipantAssessments';
+import { DashboardState } from '@/components/ui/DashboardState';
 import {
   getLessonsForProgram,
   useParticipantPortalData,
@@ -14,7 +15,7 @@ import {
 export function ProgressPage() {
   const { data: identity } = useGetIdentity<{ id: string }>();
   const userId = identity?.id || "";
-  const { programs, lessons } = useParticipantPortalData();
+  const { programs, lessons, isError, isLoading, refetch, isRefreshing } = useParticipantPortalData({ includeAgenda: false });
   const learning = useLearningData(userId);
   const { progress } = learning;
   const [filter, setFilter] = useState<"all" | "active" | "done">("all");
@@ -49,13 +50,21 @@ export function ProgressPage() {
   const percentage = relevantLessons.length
     ? Math.round((completed.length / relevantLessons.length) * 100)
     : 0;
-  const activity = [...progress]
+  const lessonIds = new Set(relevantLessons.map(lesson => lesson.id));
+  const activity = progress.filter(item => lessonIds.has(item.lessonId))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
     .filter((item) => {
       if (filter === "done") return item.isCompleted;
       if (filter === "active") return !item.isCompleted;
       return true;
     });
+
+  if (isError || isLoading || learning.loading || learning.error) return <div className="space-y-6">
+    <h1 className="text-2xl font-bold">Progres Belajar</h1>
+    <LearningSyncNotice {...learning} />
+    {isError ? <DashboardState error="Progres per program belum dapat dimuat." busy={isRefreshing} onRetry={refetch} />
+      : !learning.error && <DashboardState loading="Memuat progres…" />}
+  </div>;
 
   return (
     <div className="space-y-6">
@@ -113,14 +122,14 @@ export function ProgressPage() {
           </div>
         </div>
       </section>
-      <section className="grid gap-4 xl:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {relevantPrograms.map((program) => {
           const programLessons = getLessonsForProgram(lessons, program.id);
           const info = getProgramProgress(userId, programLessons);
           return (
             <article
               key={program.id}
-              className="rounded-xl border border-stone-200 bg-white p-5"
+              className="min-w-0 rounded-xl border border-stone-200 bg-white p-5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -150,7 +159,7 @@ export function ProgressPage() {
                     <Link
                       key={lesson.id}
                       to={`/belajar/lesson/${lesson.id}`}
-                      className="flex min-h-11 items-center gap-3 rounded-lg px-2 text-xs text-slate-600 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                      className="flex min-h-11 shrink-0 items-center gap-3 rounded-lg px-2 py-2 text-xs text-slate-600 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
                     >
                       {item?.isCompleted ? (
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
@@ -159,7 +168,7 @@ export function ProgressPage() {
                       ) : (
                         <Circle className="h-4 w-4 shrink-0 text-stone-300" />
                       )}
-                      <span className="min-w-0 flex-1 truncate">
+                      <span className="min-w-0 flex-1 break-words">
                         {lesson.sequence}. {lesson.title}
                       </span>
                       {item?.lastPositionSeconds ? (
@@ -211,6 +220,7 @@ export function ProgressPage() {
                 key={value}
                 type="button"
                 onClick={() => setFilter(value)}
+                aria-pressed={filter === value}
                 className={`min-h-10 whitespace-nowrap rounded-md px-3 text-xs font-bold ${filter === value ? "bg-white text-emerald-900 shadow-xs" : "text-slate-500 hover:text-slate-900"}`}
               >
                 {label}

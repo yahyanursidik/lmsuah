@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { X, User, Phone, Save, Edit } from 'lucide-react';
 
 export type EditParticipantFormData = {
@@ -24,18 +24,9 @@ export function AdminParticipantEditModal({
   isLoading = false 
 }: AdminParticipantEditModalProps) {
   const [formData, setFormData] = useState<EditParticipantFormData>({
-    name: '',
-    phone: '',
+    name: initialData?.name || '',
+    phone: initialData?.phone || '',
   });
-
-  useEffect(() => {
-    if (isOpen && initialData) {
-      setFormData({
-        name: initialData.name || '',
-        phone: initialData.phone || '',
-      });
-    }
-  }, [isOpen, initialData]);
 
   if (!isOpen || !userId) return null;
 

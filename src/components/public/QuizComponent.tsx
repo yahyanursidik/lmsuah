@@ -41,7 +41,12 @@ interface QuizAttempt {
 const errorMessage = (error: unknown) =>
   error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Terjadi kesalahan yang tidak diketahui';
 
-export function QuizComponent({ quizId, historyContext = false, initialAttemptId }: QuizProps) {
+export function QuizComponent(props: QuizProps) {
+  const { quizId, historyContext = false, initialAttemptId } = props;
+  return <QuizSession key={JSON.stringify([quizId, historyContext, initialAttemptId])} {...props} />;
+}
+
+function QuizSession({ quizId, historyContext = false, initialAttemptId }: QuizProps) {
   const [quiz, setQuiz] = useState<QuizData | null>(null);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -52,20 +57,19 @@ export function QuizComponent({ quizId, historyContext = false, initialAttemptId
   const requestVersion = useRef(0);
   const openedInitialResult = useRef('');
 
-  const fetchQuiz = useCallback(async () => {
+  const loadQuiz = useCallback(() => {
     const version = ++requestVersion.current;
-    try {
-      setLoading(true);
-      setError('');
-      const res = await fetchWrapper(`/api/quizzes/${quizId}${historyContext ? '?history=1' : ''}`);
+    return fetchWrapper(`/api/quizzes/${quizId}${historyContext ? '?history=1' : ''}`).then(async res => {
       if (!res.ok) throw new Error('Gagal memuat kuis');
       const json = await res.json();
       if (version !== requestVersion.current) return;
+      if (!json.data?.title) throw new Error('Kuis tidak tersedia.');
       setQuiz(json.data);
       const historyResponse = await fetchWrapper(`/api/quizzes/${quizId}/attempts`).catch(() => null);
       if (version !== requestVersion.current) return;
       if (historyResponse) {
         const historyBody = await historyResponse.json();
+        if (version !== requestVersion.current) return;
         const records: QuizAttempt[] = historyBody.data?.items || [];
         setHistory(records);
         const previous = initialAttemptId ? records.find(item => item.id === initialAttemptId && item.status === 'submitted') : null;
@@ -83,18 +87,23 @@ export function QuizComponent({ quizId, historyContext = false, initialAttemptId
           catch { setAnswers({}); }
         }
       }
-    } catch (error: unknown) {
+    }).catch((error: unknown) => {
       if (version === requestVersion.current) setError(errorMessage(error));
-    } finally {
+    }).finally(() => {
       if (version === requestVersion.current) setLoading(false);
-    }
+    });
   }, [quizId, historyContext, initialAttemptId]);
 
   useEffect(() => {
-    setQuiz(null); setAttempt(null); setAnswers({}); setHistory([]); setSubmitting(false);
-    void fetchQuiz();
+    void loadQuiz();
     return () => { requestVersion.current += 1; };
-  }, [fetchQuiz]);
+  }, [loadQuiz]);
+
+  const fetchQuiz = () => {
+    setLoading(true);
+    setError('');
+    return loadQuiz();
+  };
 
   const showResult = async (id: string) => {
     const version = requestVersion.current;
@@ -171,7 +180,7 @@ export function QuizComponent({ quizId, historyContext = false, initialAttemptId
   if (attempt?.status === 'submitted') {
     return (
       <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm">
-        <h3 className="text-xl font-bold text-slate-900 mb-2">Hasil Evaluasi</h3>
+        <h2 className="text-xl font-bold text-slate-900 mb-2">Hasil Evaluasi</h2>
         {error && <p role="alert" className="text-rose-800">{error} <button className="min-h-11 font-semibold underline" onClick={() => void showResult(attempt.id)}>Muat ulang hasil</button></p>}
         <div className={`p-4 rounded-xl mb-4 ${attempt.passed ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-red-50 border border-red-200 text-red-800'}`}>
           <div className="text-3xl font-extrabold mb-1">{attempt.score}%</div>
@@ -189,7 +198,7 @@ export function QuizComponent({ quizId, historyContext = false, initialAttemptId
       <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm space-y-6">
         {error && <p role="alert" className="text-rose-800">{error} Jawaban Anda tetap tersimpan di formulir ini.</p>}
         <div className="flex justify-between items-center pb-4 border-b border-stone-100">
-          <h3 className="text-lg font-bold text-slate-900">{quiz.title}</h3>
+          <h2 className="text-lg font-bold text-slate-900">{quiz.title}</h2>
           <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-xs font-bold">Sedang Mengerjakan</span>
         </div>
         
@@ -231,19 +240,18 @@ export function QuizComponent({ quizId, historyContext = false, initialAttemptId
 
   return (
     <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm text-center space-y-4">
-      <div className="w-16 h-16 bg-emerald-100 text-emerald-700 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl font-bold">Q</div>
-      <h3 className="text-xl font-bold text-slate-900">{quiz.title}</h3>
+      <h2 className="text-xl font-bold text-slate-900">{quiz.title}</h2>
       <p className="text-slate-600 text-sm max-w-md mx-auto">{quiz.description || 'Evaluasi pemahaman Anda terhadap materi ini.'}</p>
       <div className="flex justify-center gap-4 text-xs font-medium text-slate-500 py-4">
-        <span>Passing Score: {quiz.passingScore}%</span>
-        <span>Max Attempts: {quiz.maxAttempts}</span>
+        <span>Nilai kelulusan {quiz.passingScore}%</span>
+        <span>Maksimal {quiz.maxAttempts} percobaan</span>
       </div>
       {quiz.canStartAttempt === false && <p role="status" className="text-sm text-slate-600">Versi ini hanya untuk melanjutkan percobaan yang sudah dimulai atau melihat hasil. Percobaan baru mengikuti versi program saat ini.</p>}
       <button disabled={loading || quiz.canStartAttempt === false} onClick={handleStartAttempt} className="px-8 py-3 bg-emerald-800 text-white rounded-xl font-bold hover:bg-emerald-900 transition-colors disabled:opacity-50">
         {loading ? 'Memuat…' : 'Mulai / Lanjutkan Kuis'}
       </button>
       {error && <p role="alert" className="text-rose-800">{error}</p>}
-      {history.some(item => item.status === 'submitted') && <div className="mt-4 border-t border-stone-200 pt-4"><h4 className="text-sm font-semibold">Riwayat percobaan</h4>{history.filter(item => item.status === 'submitted').map(item => <button key={item.id} onClick={() => void showResult(item.id)} className="m-1 min-h-11 rounded-lg border border-stone-300 px-3 text-sm font-semibold">Lihat hasil {item.score ?? '—'}%</button>)}</div>}
+      {history.some(item => item.status === 'submitted') && <div className="mt-4 border-t border-stone-200 pt-4"><h3 className="text-sm font-semibold">Riwayat percobaan</h3>{history.filter(item => item.status === 'submitted').map(item => <button key={item.id} onClick={() => void showResult(item.id)} className="m-1 min-h-11 rounded-lg border border-stone-300 px-3 text-sm font-semibold">Lihat hasil {item.score == null ? '' : item.score + '%'}</button>)}</div>}
     </div>
   );
 }

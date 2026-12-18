@@ -1,4 +1,5 @@
-import { ArrowLeft, BookOpen, Clock3, ExternalLink, MapPin, Radio, UserRound } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, BookOpen, CalendarPlus, Clock3, Copy, ExternalLink, MapPin, Radio, UserRound } from 'lucide-react';
 import { useList, useOne } from '@refinedev/core';
 import { Link, useLocation } from 'react-router-dom';
 import { TARBIYAH_CHANNEL_NAME, TARBIYAH_LIVE_URL, TARBIYAH_STREAMS_URL } from '../../../shared/schedule-stream';
@@ -12,6 +13,7 @@ import {
   useDiscoveryFilters, usePublishedProgramIndex, validAgendaDate, type DiscoveryProgram, type DiscoveryVenue,
 } from '../../lib/public-discovery';
 import { getAgendaStream } from '../../lib/public-home';
+import { agendaCalendar } from '../../lib/agenda-calendar';
 import type { ScheduleItem } from '../../mock/publicData';
 
 const agendaTypes = [
@@ -22,6 +24,33 @@ const agendaTypes = [
   { value: 'siaran', label: 'Siaran' },
 ];
 const agendaIdFormat = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+function AgendaTools({ item, location }: { item: ScheduleItem; location?: string }) {
+  const [copy, setCopy] = useState<'done' | 'manual'>();
+  const url = new URL('/schedules', window.location.origin);
+  url.searchParams.set('agenda', item.id);
+  const calendar = agendaCalendar(item, location, url.href);
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setCopy('done');
+    } catch {
+      setCopy('manual');
+    }
+  }
+  return <div className="mt-3 space-y-2">
+    <div className="discovery-actions">
+      {calendar && <a className="discovery-action" download="jadwal-kajian.ics" href={'data:text/calendar;charset=utf-8,' + encodeURIComponent(calendar)}>
+        <CalendarPlus size={17} aria-hidden="true" /> Unduh kalender (.ics)
+      </a>}
+      <button type="button" className="discovery-action" onClick={copyLink}><Copy size={16} aria-hidden="true" /> Salin tautan</button>
+    </div>
+    {copy === 'done' && <p role="status" className="discovery-meta">Tautan agenda disalin.</p>}
+    {copy === 'manual' && <label className="discovery-field">Salin tautan agenda secara manual
+      <input readOnly value={url.href} onFocus={event => event.target.select()} />
+    </label>}
+  </div>;
+}
 
 function AgendaEntry({ item, venue, program, paths, detail }: {
   item: ScheduleItem; venue?: DiscoveryVenue; program?: DiscoveryProgram;
@@ -61,6 +90,7 @@ function AgendaEntry({ item, venue, program, paths, detail }: {
           aria-label="Buka siaran (tab baru)">Buka siaran <ExternalLink size={16} aria-hidden="true" /></a>}
         {isAbuHaidar(item.speaker) && !program && <Link className="discovery-action discovery-action--text" to="/speaker">Profil pemateri</Link>}
       </div>}
+      {!detail && <AgendaTools key={item.id} item={item} location={[venueName, venue?.address, venue?.city].filter(Boolean).join(', ')} />}
     </div>
   </article>;
 }
@@ -80,6 +110,8 @@ export function SchedulesPage({ learning }: {
   const type = agendaTypes.find(option => option.value === params.get('jenis'))?.value || '';
   const programId = params.get('programId');
   const venueId = params.get('venueId');
+  const dateParam = params.get('tanggal') || '';
+  const selectedDate = validAgendaDate(dateParam) ? dateParam : '';
 
   const { result: list, query: listQuery } = useList<ScheduleItem>({
     resource: 'schedules',
@@ -100,6 +132,7 @@ export function SchedulesPage({ learning }: {
   const visible = agendaId ? (validId && exact?.id === agendaId ? [exact] : []) : agendaRows(
     (list.data || []).filter(item =>
       matchesAgendaContext(item, params) &&
+      (!selectedDate || item.date === selectedDate) &&
       (!mine || !!item.programId && learning.programIds.has(item.programId)) &&
       (!type || (type === 'siaran' ? !!getAgendaStream(item) : item.type === type)) &&
       matchesDiscoverySearch(search, [item.title, item.category, item.speaker, item.venueName,
@@ -110,7 +143,7 @@ export function SchedulesPage({ learning }: {
   const loading = ((!agendaId || validId) && query.isLoading) || (mine && learning.loading);
   const missing = agendaId && [403, 404].includes(exactQuery.error?.statusCode || 0);
   const scoped = !!programId || !!venueId;
-  const filtersActive = scoped || !!search || !!type;
+  const filtersActive = scoped || !!search || !!type || !!selectedDate;
   const withoutAgenda = new URLSearchParams(params);
   withoutAgenda.delete('agenda');
   const back = withoutAgenda.size ? paths.schedule + '?' + withoutAgenda.toString() : paths.schedule;
@@ -136,6 +169,9 @@ export function SchedulesPage({ learning }: {
             onChange={value => change({ view: value === 'mendatang' ? null : value })} />
           <div className="discovery-fields">
             <DiscoverySearch label="Cari agenda" value={search} onChange={setSearch} placeholder="Judul kajian…" />
+            <label className="discovery-field">Tanggal kajian
+              <input type="date" value={selectedDate} onChange={event => change({ tanggal: event.target.value })} />
+            </label>
             <DiscoverySelect label="Jenis agenda" value={type} options={agendaTypes} onChange={value => change({ jenis: value })} />
           </div>
           {scoped && <div className="discovery-context" aria-label="Filter agenda aktif">
@@ -147,7 +183,7 @@ export function SchedulesPage({ learning }: {
         </div>
       )}
 
-      <p className="discovery-meta"><Clock3 size={15} aria-hidden="true" /> Asia/Jakarta (WIB)</p>
+      <p className="discovery-meta"><Clock3 size={15} aria-hidden="true" /> {visible.some(item => item.timezone && item.timezone !== 'Asia/Jakarta') ? 'Waktu sesuai zona masing-masing agenda' : 'Asia/Jakarta (WIB)'}</p>
 
       {loading ? <DiscoveryLoading label="Memuat agenda kajian…" /> :
         query.isError && !missing && !visible.length ? (
@@ -164,7 +200,7 @@ export function SchedulesPage({ learning }: {
             {!agendaId && filtersActive && <button type="button" className="discovery-action discovery-action--text" onClick={reset}>Hapus filter</button>}
           </DiscoveryEmpty>
         ) : (
-          <DiscoveryResults items={visible} unit="agenda" page={params.get('page')} showPage={page => change({ page }, true)}>
+          <DiscoveryResults items={visible} unit="agenda" reset={filtersActive && !agendaId ? reset : undefined} page={params.get('page')} showPage={page => change({ page }, true)}>
             {entries => {
               const days = new Map<string, ScheduleItem[]>();
               for (const item of entries) {

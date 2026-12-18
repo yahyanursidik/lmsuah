@@ -56,7 +56,7 @@ export interface PortalVenue {
 
 const portalQueryOptions = { staleTime: 30_000, retry: 1 };
 
-export function useParticipantPortalData({ includeLessons = true }: { includeLessons?: boolean } = {}) {
+export function useParticipantPortalData({ includeLessons = true, includeAgenda = true }: { includeLessons?: boolean; includeAgenda?: boolean } = {}) {
   const programsQuery = useList<PortalProgram>({
     resource: 'programs',
     filters: [{ field: 'status', operator: 'eq', value: 'published' }],
@@ -75,13 +75,13 @@ export function useParticipantPortalData({ includeLessons = true }: { includeLes
     resource: 'schedules',
     sorters: [{ field: 'date', order: 'asc' }],
     pagination: { mode: 'off' },
-    queryOptions: portalQueryOptions,
+    queryOptions: { ...portalQueryOptions, enabled: includeAgenda },
   });
   const venuesQuery = useList<PortalVenue>({
     resource: 'venues',
     filters: [{ field: 'status', operator: 'eq', value: 'active' }],
     pagination: { mode: 'off' },
-    queryOptions: portalQueryOptions,
+    queryOptions: { ...portalQueryOptions, enabled: includeAgenda },
   });
   const venues = venuesQuery.result.data || [];
   const venueById = new Map(venues.map(venue => [venue.id, venue.name]));
@@ -89,22 +89,22 @@ export function useParticipantPortalData({ includeLessons = true }: { includeLes
     ...schedule,
     venueName: schedule.venueName || venueById.get(schedule.venueId || ''),
   }));
-  const queries = [programsQuery, ...(includeLessons ? [lessonsQuery] : []), schedulesQuery, venuesQuery];
+  const queries = [programsQuery, ...(includeLessons ? [lessonsQuery] : []), ...(includeAgenda ? [schedulesQuery, venuesQuery] : [])];
   return {
     programs: programsQuery.result.data || [],
     lessons: includeLessons ? lessonsQuery.result.data || [] : [],
-    schedules,
-    venues,
+    schedules: includeAgenda ? schedules : [],
+    venues: includeAgenda ? venues : [],
     isLoading: queries.some(item => item.query.isLoading),
     isProgramsLoading: programsQuery.query.isLoading,
     isLessonsLoading: includeLessons && lessonsQuery.query.isLoading,
-    isSchedulesLoading: schedulesQuery.query.isLoading,
+    isSchedulesLoading: includeAgenda && schedulesQuery.query.isLoading,
     isRefreshing: queries.some(item => item.query.isFetching),
     isFallback: false,
     isError: queries.some(item => item.query.isError),
     programsError: programsQuery.query.isError,
     lessonsError: includeLessons && lessonsQuery.query.isError,
-    schedulesError: schedulesQuery.query.isError,
+    schedulesError: includeAgenda && schedulesQuery.query.isError,
     refetch: () => Promise.all(queries.map(item => item.query.refetch())),
   };
 }

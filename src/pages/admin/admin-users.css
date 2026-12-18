@@ -1,0 +1,19 @@
+.admin-user-directory :is(th, td) { padding-inline: 1rem; overflow-wrap: anywhere; }
+.admin-user-directory td svg { flex-shrink: 0; }
+.admin-user-directory td:last-child:has(button) { width: 15rem; }
+
+@media (max-width: 78rem) {
+  .admin-user-directory :is(table, tbody, tr, td) { display: block; min-width: 0; }
+  .admin-user-directory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin-user-directory tr { padding: 1rem; }
+  .admin-user-directory td { padding: .375rem 0; }
+  .admin-user-directory td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(5rem, 30%) minmax(0, 1fr);
+    align-items: center;
+    gap: .5rem;
+  }
+  .admin-user-directory td[data-label]::before { content: attr(data-label); font-size: .75rem; font-weight: 600; color: var(--color-ink-2); }
+  .admin-user-directory td:last-child:has(button) { width: 100%; }
+  .admin-user-directory td:last-child:has(button) > div { justify-content: flex-start; }
+}

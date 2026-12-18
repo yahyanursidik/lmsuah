@@ -26,14 +26,15 @@ import {
 const ALLOWED_FILTERS = ['bookId', 'programId', 'title', 'sequence'];
 const ALLOWED_SORTS = ['createdAt', 'updatedAt', 'title', 'sequence'];
 
-const chapterSchema = z.object({
+const chapterFields = z.object({
   bookId: z.string().uuid().optional(),
   programId: z.string().uuid().optional(),
   title: z.string().min(1),
-  sequence: z.number().int().min(1).default(1),
+  sequence: z.number().int().min(1),
 });
 
-const chapterUpdateSchema = chapterSchema.partial();
+const chapterSchema = chapterFields.extend({ sequence: chapterFields.shape.sequence.default(1) });
+const chapterUpdateSchema = chapterFields.partial();
 
 const chaptersHandler = async (request: Request) => {
   const url = new URL(request.url);

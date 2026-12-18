@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { EnrollmentItem, LessonProgressItem } from '../types';
 import { dataProvider, fetchWrapper } from '../providers/dataProvider';
 import { readJsonResponse } from './api-response';
@@ -16,10 +16,10 @@ export function useLearningData(userId: string) {
   const [error, setError] = useState('');
   const demo = import.meta.env.DEV && userId.startsWith('demo-');
   const lifecycle = useRef(accountState(userId));
-  if (lifecycle.current.userId !== userId) {
-    lifecycle.current = accountState(userId);
-  }
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (lifecycle.current.userId !== userId) {
+      lifecycle.current = accountState(userId);
+    }
     const account = lifecycle.current;
     account.active = true;
     return () => { account.active = false; };

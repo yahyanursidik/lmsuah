@@ -5,47 +5,41 @@ import { Button } from '../../components/ui/Button';
 import { ImageUrlField } from '../../components/ui/ImageUrlField';
 import { normalizeImageSource } from '../../lib/image-source';
 import { getErrorMessage } from '../../lib/error-message';
+import { DashboardState } from '@/components/ui/DashboardState';
 
 interface AdminAnnouncementFormProps {
   id?: string | null;
   onSuccess?: () => void;
   onCancel?: () => void;
+  onPending?: (pending: boolean) => void;
 }
 
-export const AdminAnnouncementForm: React.FC<AdminAnnouncementFormProps> = ({ id, onSuccess, onCancel }) => {
+export const AdminAnnouncementForm: React.FC<AdminAnnouncementFormProps> = ({ id, onSuccess, onCancel, onPending }) => {
   const createMutation = useCreate();
   const uploading = useUploadsPending();
   const updateMutation = useUpdate();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
-  const { result } = useOne({
+  useEffect(() => { onPending?.(isSubmitting || uploading); }, [isSubmitting, uploading, onPending]);
+  const { result, query } = useOne({
     resource: 'announcements',
     id: id || '',
     queryOptions: {
       enabled: !!id,
+      placeholderData: undefined,
+      refetchOnWindowFocus: false,
     },
   });
 
-  const [formData, setFormData] = useState({
-    title: '',
-    content: '',
-    linkUrl: '',
-    imageUrl: '',
-    status: 'published'
-  });
-
-  useEffect(() => {
-    if (result) {
-      setFormData({
-        title: result.title || '',
-        content: result.content || '',
-        linkUrl: result.linkUrl || '',
-        imageUrl: result.imageUrl || '',
-        status: result.status || 'published'
-      });
-    }
-  }, [result]);
+  const [draft, setFormData] = useState<Record<'title' | 'content' | 'linkUrl' | 'imageUrl' | 'status', string> | null>(null);
+  const formData = draft ?? {
+    title: result?.title || '',
+    content: result?.content || '',
+    linkUrl: result?.linkUrl || '',
+    imageUrl: result?.imageUrl || '',
+    status: result?.status || 'published',
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -86,12 +80,15 @@ export const AdminAnnouncementForm: React.FC<AdminAnnouncementFormProps> = ({ id
     }
   };
 
+  if (id && query?.isLoading) return <DashboardState loading="Memuat pengumuman…" />;
+  if (id && (!result || query?.isError)) return <DashboardState error="Pengumuman belum dapat dimuat." busy={query?.isFetching} onRetry={() => query.refetch()} />;
+
   return (
     <form onSubmit={onSubmit} className="space-y-4 p-4">
       {formError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{formError}</p>}
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">Judul Pengumuman</label>
-        <input
+        <label htmlFor="announcement-title" className="block text-sm font-medium text-slate-700 mb-1">Judul Pengumuman</label>
+        <input id="announcement-title"
           type="text"
           name="title"
           value={formData.title}
@@ -103,8 +100,8 @@ export const AdminAnnouncementForm: React.FC<AdminAnnouncementFormProps> = ({ id
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">Konten (Teks)</label>
-        <textarea
+        <label htmlFor="announcement-content" className="block text-sm font-medium text-slate-700 mb-1">Isi pengumuman</label>
+        <textarea id="announcement-content"
           name="content"
           value={formData.content}
           onChange={handleChange}
@@ -116,8 +113,8 @@ export const AdminAnnouncementForm: React.FC<AdminAnnouncementFormProps> = ({ id
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">Hyperlink (Opsional)</label>
-        <input
+        <label htmlFor="announcement-link" className="block text-sm font-medium text-slate-700 mb-1">Tautan (opsional)</label>
+        <input id="announcement-link"
           type="url"
           name="linkUrl"
           value={formData.linkUrl}
@@ -127,23 +124,23 @@ export const AdminAnnouncementForm: React.FC<AdminAnnouncementFormProps> = ({ id
         />
       </div>
 
-      <ImageUrlField value={formData.imageUrl} onChange={imageUrl => setFormData(previous => ({ ...previous, imageUrl }))} />
+      <ImageUrlField value={formData.imageUrl} onChange={imageUrl => setFormData({ ...formData, imageUrl })} />
 
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">Status</label>
-        <select
+        <label htmlFor="announcement-status" className="block text-sm font-medium text-slate-700 mb-1">Status</label>
+        <select id="announcement-status"
           name="status"
           value={formData.status}
           onChange={handleChange}
           className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
         >
-          <option value="published">Published</option>
-          <option value="draft">Draft</option>
+          <option value="published">Terbit</option>
+          <option value="draft">Draf</option>
         </select>
       </div>
 
-      <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-        <Button type="button" variant="outline" onClick={onCancel}>
+      <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-slate-100">
+        <Button type="button" variant="outline" disabled={isSubmitting || uploading} onClick={onCancel}>
           Batal
         </Button>
         <Button type="submit" disabled={isSubmitting || uploading}>

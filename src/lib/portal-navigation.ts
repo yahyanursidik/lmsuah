@@ -1,4 +1,4 @@
-import { Bookmark, BookOpen, CalendarDays, CircleUserRound, Gauge, MapPin, Megaphone, Settings, TrendingUp, UsersRound, type LucideIcon } from 'lucide-react';
+import { Bookmark, BookOpen, CalendarDays, CircleUserRound, Gauge, Library, MapPin, Megaphone, Settings, TrendingUp, UsersRound, type LucideIcon } from 'lucide-react';
 
 export type Portal = 'admin' | 'participant';
 export type PortalNavItem = { label: string; href: string; icon: LucideIcon; keywords?: string };
@@ -10,6 +10,7 @@ export const portalNavigation: Record<Portal, PortalNavGroup[]> = {
     { label: 'Utama', items: [
       { label: 'Dashboard', href: '/admin', icon: Gauge },
       { label: 'Program Kajian', href: '/admin/programs', icon: BookOpen, keywords: 'pertemuan materi kuis kurikulum' },
+      { label: 'Daftar Pertemuan', href: '/admin/lessons', icon: Library, keywords: 'arsip judul' },
     ] },
     { label: 'Penyelenggaraan', items: [
       { label: 'Peserta & Pengguna', href: '/admin/users', icon: UsersRound, keywords: 'akun jamaah' },
@@ -23,7 +24,7 @@ export const portalNavigation: Record<Portal, PortalNavGroup[]> = {
     { label: 'Utama', items: [{ label: 'Ringkasan', href: '/dashboard', icon: Gauge }] },
     { label: 'Belajar', items: [
       { label: 'Kajian Saya', href: '/belajar', icon: BookOpen, keywords: 'pertemuan materi kuis' },
-      { label: 'Katalog Kajian', href: '/belajar/katalog', icon: BookOpen, keywords: 'program tersedia' },
+      { label: 'Katalog Kajian', href: '/belajar/katalog', icon: Library, keywords: 'program tersedia' },
       { label: 'Progres Belajar', href: '/belajar/progres', icon: TrendingUp, keywords: 'kuis evaluasi hasil nilai percobaan' },
       { label: 'Jadwal Kajian', href: '/belajar/jadwal', icon: CalendarDays },
       { label: 'Lokasi Majelis', href: '/belajar/lokasi', icon: MapPin, keywords: 'masjid alamat' },

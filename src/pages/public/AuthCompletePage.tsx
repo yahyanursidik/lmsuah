@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { accessPath, returnPath } from '../../lib/access-path';
+import { SEOHead } from '../../components/public/SEOHead';
 import { LoaderCircle } from 'lucide-react';
 import { authClient } from '../../lib/auth-client';
 import { readJsonResponse } from '../../lib/api-response';
@@ -8,6 +10,8 @@ import { AccessLayout } from '../../components/auth/AccessLayout';
 
 export function AuthCompletePage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const redirect = returnPath(params.get('redirect'));
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -25,16 +29,17 @@ export function AuthCompletePage() {
         const account = unwrapAuthMePayload(await readJsonResponse(response, '/api/auth/me'));
         if (!account.user || !account.roles?.length) throw new Error('Profil akun belum siap. Silakan coba lagi.');
         if (controller.signal.aborted) return;
-        navigate(hasAdminRole(account.roles) ? '/admin' : '/dashboard', { replace: true });
+        navigate(redirect || (hasAdminRole(account.roles) ? '/admin' : '/dashboard'), { replace: true });
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Login belum dapat diselesaikan. Silakan coba lagi.');
       }
     };
     void finish();
     return () => controller.abort();
-  }, [navigate, attempt]);
+  }, [navigate, attempt, redirect]);
   return <AccessLayout title="Selamat datang di ruang belajar." description="Kami sedang menyiapkan portal sesuai akun Anda.">
+    <SEOHead title="Masuk dengan Google" />
     <h2>{error ? 'Akun belum dapat dibuka' : 'Menyiapkan portal Anda'}</h2>
-    {error ? <><p role="alert" className="access-error">{error}</p><button type="button" className="access-button mt-5" onClick={() => setAttempt(value => value + 1)}>Coba lagi</button><Link className="mt-4 inline-flex min-h-11 items-center text-sm underline" to="/login">Kembali ke halaman masuk</Link></> : <p role="status" className="mt-5 flex items-center gap-3 text-sm"><LoaderCircle className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Memeriksa sesi dan akses akun…</p>}
+    {error ? <><p role="alert" className="access-error">{error}</p><button type="button" className="access-button mt-5" onClick={() => setAttempt(value => value + 1)}>Coba lagi</button><Link className="mt-4 inline-flex min-h-11 items-center text-sm underline" to={accessPath('/login', redirect)}>Kembali ke halaman masuk</Link></> : <p role="status" className="mt-5 flex items-center gap-3 text-sm"><LoaderCircle className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Memeriksa sesi dan akses akun…</p>}
   </AccessLayout>;
 }

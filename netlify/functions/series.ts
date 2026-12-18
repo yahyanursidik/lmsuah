@@ -26,17 +26,21 @@ import {
 const ALLOWED_FILTERS = ['status', 'programId', 'title', 'slug'];
 const ALLOWED_SORTS = ['createdAt', 'updatedAt', 'title', 'sequence'];
 
-const seriesSchema = z.object({
+const seriesFields = z.object({
   programId: z.string().uuid(),
   slug: z.string().trim().min(1).max(180).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug seri tidak valid'),
   title: z.string().trim().min(1).max(180),
   description: z.string().trim().max(2000).optional(),
-  sequence: z.number().int().min(1).default(1),
-  status: z.enum(['draft', 'published', 'archived']).optional().default('draft'),
+  sequence: z.number().int().min(1),
+  status: z.enum(['draft', 'published', 'archived']),
   bookIds: z.array(z.string().uuid()).max(100).refine(ids => new Set(ids).size === ids.length, 'Kitab tidak boleh dipilih dua kali').optional(),
 });
 
-const seriesUpdateSchema = seriesSchema.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
+const seriesSchema = seriesFields.extend({
+  sequence: seriesFields.shape.sequence.default(1),
+  status: seriesFields.shape.status.default('draft'),
+});
+const seriesUpdateSchema = seriesFields.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
 
 async function withBooks(items: Array<typeof series.$inferSelect>, editor: boolean) {
   if (!items.length) return [];

@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom';
 import { useList } from '@refinedev/core';
 import { BookOpen, CalendarDays, Clock, KeyRound, Mail, RefreshCw, Search, ShieldCheck, Upload, UserCheck, UserPlus, Users, Edit, Eye } from 'lucide-react';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
+import { DashboardState } from '@/components/ui/DashboardState';
+import './admin-users.css';
 import { fetchWrapper } from '@/providers/dataProvider';
 import { AdminParticipantAddModal, type ParticipantFormData } from './components/AdminParticipantAddModal';
 import { getErrorMessage } from '@/lib/error-message';
@@ -85,6 +87,7 @@ async function readJsonPayload<T extends object>(response: Response, fallbackMes
   }
 
   const body = await response.json() as ApiEnvelope<T>;
+  if (!response.ok) throw new Error('Permintaan gagal. Periksa akses akun, lalu coba lagi.');
   return 'data' in body && body.data !== undefined ? body.data : body as T;
 }
 
@@ -141,23 +144,27 @@ export function AdminUsersPage() {
     queryOptions: { enabled: activeTab === 'enrollments' },
   });
 
-  const refreshRoles = async () => {
-    setIsLoadingRoles(true);
-    setRolesError('');
-    try {
-      const response = await fetchWrapper('/api/admin/roles');
-      const body = await readJsonPayload<AdminRolesPayload>(response, 'Endpoint pengguna mengembalikan halaman HTML. Periksa routing API admin roles.');
-      setRolesPayload({ roles: body.roles || [], userRoles: body.userRoles || [] });
-    } catch (error) {
-      setRolesError(error instanceof Error ? error.message : 'Data pengguna belum dapat dimuat.');
-    } finally {
-      setIsLoadingRoles(false);
-    }
-  };
+  const loadRoles = (signal?: AbortSignal) => fetchWrapper('/api/admin/roles', { signal })
+    .then(response => readJsonPayload<AdminRolesPayload>(response, 'Endpoint pengguna mengembalikan halaman HTML. Periksa routing API admin roles.'))
+    .then(body => {
+      if (!signal?.aborted) setRolesPayload({ roles: body.roles || [], userRoles: body.userRoles || [] });
+    })
+    .catch(error => {
+      if (!signal?.aborted) setRolesError(error instanceof Error ? error.message : 'Data pengguna belum dapat dimuat.');
+    })
+    .finally(() => { if (!signal?.aborted) setIsLoadingRoles(false); });
 
   useEffect(() => {
-    void refreshRoles();
+    const controller = new AbortController();
+    void loadRoles(controller.signal);
+    return () => controller.abort();
   }, []);
+
+  const refreshRoles = () => {
+    setIsLoadingRoles(true);
+    setRolesError('');
+    return loadRoles();
+  };
 
   const programById = useMemo(() => new Map((programs.result.data || []).map((program) => [program.id, program])), [programs.result.data]);
   const enrollmentsData = useMemo(() => enrollments.result.data || [], [enrollments.result.data]);
@@ -228,7 +235,6 @@ export function AdminUsersPage() {
     });
   }, [enrollmentsData, programById, query]);
 
-  const activeEnrollments = enrollmentsData.filter((item) => item.status === 'active').length;
   const participantUsers = groupedUsers.filter((item) => item.roles.includes('participant') || item.enrollments.length > 0).length;
   const adminUsers = groupedUsers.filter((item) => item.roles.includes('administrator') || item.roles.includes('super_administrator')).length;
 
@@ -367,7 +373,11 @@ export function AdminUsersPage() {
             </button>
             <button 
               type="button" 
-              onClick={() => void refreshRoles()} 
+              disabled={isLoadingRoles || enrollments.query.isFetching}
+              onClick={() => {
+                void refreshRoles();
+                if (activeTab === 'enrollments') { void enrollments.query.refetch(); void programs.query.refetch(); }
+              }}
               className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
             >
               <RefreshCw className={`h-4 w-4 ${isLoadingRoles ? 'animate-spin' : ''}`} /> Segarkan
@@ -376,20 +386,23 @@ export function AdminUsersPage() {
         </div>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card className="border-slate-200/80 bg-white text-slate-900 shadow-xs"><CardHeader className="pb-2"><CardDescription className="text-slate-500">Total pengguna terdaftar</CardDescription><CardTitle className="text-3xl font-bold text-slate-900">{groupedUsers.length}</CardTitle></CardHeader></Card>
-        <Card className="border-slate-200/80 bg-white text-slate-900 shadow-xs"><CardHeader className="pb-2"><CardDescription className="text-slate-500">Peserta unik / Aktif pendaftaran</CardDescription><CardTitle className="text-3xl font-bold text-slate-900">{participantUsers} / {activeEnrollments}</CardTitle></CardHeader></Card>
-        <Card className="border-slate-200/80 bg-white text-slate-900 shadow-xs"><CardHeader className="pb-2"><CardDescription className="text-slate-500">Akun pengelola (Admin)</CardDescription><CardTitle className="text-3xl font-bold text-slate-900">{adminUsers}</CardTitle></CardHeader></Card>
-      </div>
+      {(!rolesError && !isLoadingRoles) && <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        {[['Pengguna', groupedUsers.length], ['Peserta', participantUsers], ['Admin', adminUsers]].map(([label, value]) =>
+          <Card key={label} className="min-w-0 border-slate-200 bg-white"><CardHeader className="p-3 sm:p-5">
+            <CardDescription className="text-xs text-slate-600 sm:text-sm">{label}</CardDescription>
+            <CardTitle className="text-2xl font-bold text-slate-900">{value}</CardTitle>
+          </CardHeader></Card>)}
+      </div>}
 
-      {rolesError && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">{rolesError}</div>}
+      {rolesError && <DashboardState error={rolesError} onRetry={refreshRoles} busy={isLoadingRoles} />}
 
       {/* Tabs and Search */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex w-full items-center gap-1.5 overflow-x-auto rounded-lg border border-slate-200/80 bg-slate-100/70 p-1 sm:w-auto">
+        <div className="grid grid-cols-2 w-full gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 sm:w-auto">
           <button
             onClick={() => setActiveTab('users')}
-            className={`flex min-w-[130px] items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-all ${
+            aria-pressed={activeTab === 'users'}
+            className={`flex items-center justify-center gap-2 rounded-md px-1 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors ${
               activeTab === 'users' ? 'bg-white text-slate-900 font-semibold shadow-2xs border border-slate-200/60' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
@@ -397,7 +410,8 @@ export function AdminUsersPage() {
           </button>
           <button
             onClick={() => setActiveTab('enrollments')}
-            className={`flex min-w-[130px] items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-all ${
+            aria-pressed={activeTab === 'enrollments'}
+            className={`flex items-center justify-center gap-2 rounded-md px-1 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors ${
               activeTab === 'enrollments' ? 'bg-white text-slate-900 font-semibold shadow-2xs border border-slate-200/60' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
@@ -407,8 +421,8 @@ export function AdminUsersPage() {
         
         <div className="relative w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
-          <input 
-            value={query} 
+          <input type="search" aria-label="Cari nama atau email"
+            value={query}
             onChange={(event) => setQuery(event.target.value)} 
             placeholder="Cari berdasarkan nama, email..." 
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-4 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" 
@@ -417,13 +431,13 @@ export function AdminUsersPage() {
       </div>
 
       {/* Main Content Area */}
-      <Card className="border-slate-200/80 bg-white text-slate-900 shadow-xs overflow-hidden">
+      <Card className="admin-user-directory border-slate-200/80 bg-white text-slate-900 shadow-xs">
         {activeTab === 'users' ? (
           <div className="w-full overflow-x-auto">
             {isLoadingRoles && groupedUsers.length === 0 ? (
               <div className="py-16 text-center text-sm text-slate-500">Memuat pengguna...</div>
-            ) : (
-              <table className="w-full text-left text-sm whitespace-nowrap">
+            ) : rolesError && !groupedUsers.length ? null : (
+              <table aria-label="Pengguna dan hak akses" className="w-full text-left text-sm">
                 <thead className="bg-slate-50 border-b border-slate-200/80 text-slate-500 text-xs font-semibold uppercase tracking-wider">
                   <tr>
                     <th className="px-6 py-3.5">Nama Pengguna</th>
@@ -443,23 +457,23 @@ export function AdminUsersPage() {
                             {item.name.charAt(0)}
                           </div>
                           <div>
-                            <div className="font-semibold text-slate-900 group-hover:text-emerald-600 transition-colors cursor-pointer" onClick={() => setSelectedUserId(item.userId)}>{item.name}</div>
+                            <button type="button" className="text-left font-semibold text-slate-900 hover:underline" onClick={() => setSelectedUserId(item.userId)}>{item.name}</button>
                             <div className="text-xs text-slate-400">{item.enrollmentCount || item.enrollments.length} program diikuti</div>
                           </div>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
+                      <td data-label="Kontak" className="px-6 py-4">
                         <div className="flex items-center gap-1.5 text-slate-600 text-xs">
                           <Mail className="h-3.5 w-3.5 text-slate-400" /> {item.email}
                         </div>
                       </td>
-                      <td className="px-6 py-4 text-xs text-slate-600">
+                      <td data-label="Terdaftar" className="px-6 py-4 text-xs text-slate-600">
                         <div className="flex items-center gap-1.5">
                           <CalendarDays className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                           <span>{formatDate(item.createdAt)}</span>
                         </div>
                       </td>
-                      <td className="px-6 py-4 text-xs text-slate-600">
+                      <td data-label="Masuk terakhir" className="px-6 py-4 text-xs text-slate-600">
                         <div className="flex items-center gap-1.5">
                           <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                           <span className={item.lastLoginAt ? 'text-slate-700 font-medium' : 'text-slate-400 italic'}>
@@ -467,14 +481,14 @@ export function AdminUsersPage() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
+                      <td data-label="Peran" className="px-6 py-4">
                         <div className="flex flex-wrap gap-1.5">
                           {item.roles.length === 0 && <Pill tone="slate">Belum ada role</Pill>}
                           {item.roles.map((role) => <Pill key={role} tone={role.includes('admin') ? 'amber' : 'emerald'}>{roleLabel[role] || role}</Pill>)}
                         </div>
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             title="Lihat Detail Profil"
                             onClick={() => setSelectedUserId(item.userId)}
@@ -498,9 +512,16 @@ export function AdminUsersPage() {
                           </button>
                           
                           {/* Manage Role Button & Dropdown */}
-                          <div className="relative">
+                          <div className="contents" onKeyDown={event => {
+                            if (event.key === 'Escape') {
+                              setRoleMenuUserId(null);
+                              event.currentTarget.querySelector('button')?.focus();
+                            }
+                          }}>
                             <button
                               title="Kelola Role Akses"
+                              aria-label={`Kelola peran ${item.name}`}
+                              aria-expanded={roleMenuUserId === item.userId}
                               onClick={(e) => { e.stopPropagation(); setRoleMenuUserId(roleMenuUserId === item.userId ? null : item.userId); }}
                               className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
                                 roleMenuUserId === item.userId 
@@ -513,11 +534,12 @@ export function AdminUsersPage() {
                             
                             {roleMenuUserId === item.userId && (
                               <div 
-                                className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-lg z-20"
+                                className="mt-2 w-full rounded-xl border border-slate-200 bg-stone-50 p-2 text-left"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <div className="mb-1.5 px-2 text-[0.65rem] font-semibold text-slate-400 uppercase tracking-wider">Tetapkan Peran</div>
                                 <div className="flex flex-col gap-0.5">
+                                  {!rolesPayload.roles.length && <p className="p-2 text-xs">Belum ada peran yang tersedia.</p>}
                                   {rolesPayload.roles.map((role) => {
                                     const isOwned = item.roles.includes(role.id);
                                     const key = `${item.userId}:${role.id}`;
@@ -552,10 +574,13 @@ export function AdminUsersPage() {
           </div>
         ) : (
           <div className="w-full overflow-x-auto">
-            {enrollments.query.isLoading ? (
+            {enrollments.query.isError || programs.query.isError ?
+              <DashboardState error="Pendaftaran dan program belum dapat dimuat." busy={enrollments.query.isFetching || programs.query.isFetching}
+                onRetry={() => { void enrollments.query.refetch(); void programs.query.refetch(); }} /> :
+            enrollments.query.isLoading || programs.query.isLoading ? (
               <div className="py-16 text-center text-sm text-slate-500">Memuat data pendaftaran...</div>
             ) : (
-              <table className="w-full text-left text-sm whitespace-nowrap">
+              <table aria-label="Data pendaftaran" className="w-full text-left text-sm">
                 <thead className="bg-slate-50 border-b border-slate-200/80 text-slate-500 text-xs font-semibold uppercase tracking-wider">
                   <tr>
                     <th className="px-6 py-3.5">Peserta</th>
@@ -572,12 +597,12 @@ export function AdminUsersPage() {
                           <div className="font-semibold text-slate-900">{item.userName || 'Tanpa nama'}</div>
                           <div className="text-xs text-slate-400 mt-0.5">{item.userEmail || '-'}</div>
                         </td>
-                        <td className="px-6 py-4">
+                        <td data-label="Program" className="px-6 py-4">
                           <Link to={`/admin/programs/${item.programId}/participants`} className="inline-flex items-center gap-2 font-medium text-emerald-600 hover:text-emerald-700">
                             <BookOpen className="h-4 w-4" /> {program?.title || item.programId}
                           </Link>
                         </td>
-                        <td className="px-6 py-4">
+                        <td data-label="Status" className="px-6 py-4">
                           <Pill tone={item.status === 'active' ? 'emerald' : item.status === 'completed' ? 'sky' : 'slate'}>{statusLabel[item.status] || item.status}</Pill>
                         </td>
                       </tr>
@@ -603,6 +628,7 @@ export function AdminUsersPage() {
       />
 
       <AdminParticipantDetailDrawer
+        key={`detail-${selectedUserId}`}
         userId={selectedUserId}
         onClose={() => setSelectedUserId(null)}
       />
@@ -624,6 +650,7 @@ export function AdminUsersPage() {
       />
 
       <AdminParticipantEditModal
+        key={`edit-${editModalData.userId}`}
         isOpen={editModalData.isOpen}
         userId={editModalData.userId}
         initialData={editModalData.initialData}

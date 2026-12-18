@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useGetIdentity, useList } from '@refinedev/core';
-import { ArrowRight, CalendarDays, ExternalLink, Search } from 'lucide-react';
+import { ArrowRight, BookOpen, CalendarDays, Clock3, ExternalLink, MapPin, Search } from 'lucide-react';
 import { programCategoryLabel } from '../../../shared/program-category';
 import { AppImage } from '../../components/ui/AppImage';
 import { SEOHead } from '../../components/public/SEOHead';
 import { KnowledgeJourney } from '../../components/public/KnowledgeJourney';
 import { getVenueFallbackImage } from '../../lib/image-source';
-import { catalogSearchPath, formatAgendaDate, getAgendaStream, getUpcomingAgenda, PUBLIC_SEARCH_LIMIT } from '../../lib/public-home';
+import { catalogSearchPath, getAgendaStream, getUpcomingAgenda, PUBLIC_SEARCH_LIMIT } from '../../lib/public-home';
+import { agendaDateText, agendaTimeText } from '../../lib/public-discovery';
 import { isAdminRole } from '../../providers/authProvider';
+import { usePublicAccess } from '@/lib/portal-settings';
 import type { ScheduleItem, Venue } from '../../mock/publicData';
 import type { PublicProgramSummary } from '../../types';
 import './home-page.css';
@@ -34,6 +36,7 @@ export function HomePage() {
   const { data: user } = useGetIdentity<{ id: string; role?: string }>();
   const isAdmin = isAdminRole(user?.role);
   const isParticipant = !!user && !isAdmin;
+  const { scheduleRestricted } = usePublicAccess();
   const catalog = isParticipant ? '/belajar/katalog' : '/programs';
   const schedulePath = isParticipant ? '/belajar/jadwal' : '/schedules';
   const venuePath = isParticipant ? '/belajar/lokasi' : '/venues';
@@ -45,6 +48,7 @@ export function HomePage() {
   });
   const { query: schedulesQuery, result: schedulesResult } = useList<ScheduleItem>({
     resource: 'schedules', pagination: { mode: 'off' },
+    queryOptions: { enabled: !scheduleRestricted },
   });
   const { query: venuesQuery, result: venuesResult } = useList<Venue>({
     resource: 'venues', pagination: { mode: 'off' },
@@ -65,29 +69,32 @@ export function HomePage() {
     <div className="home-page">
       <SEOHead title="Beranda Majelis Ilmu" description="Pelajari kajian kitab dan temukan jadwal majelis Ustadz Abu Haidar As-Sundawy hafizhahullah." />
 
-      <div className="home-lead">
-        <section className="home-intro" aria-labelledby="home-title">
-          <h1 id="home-title">Belajar kajian,<br className="home-title-break" /> setahap demi setahap.</h1>
+      <section className="home-lead" aria-labelledby="home-title">
+        <div className="home-intro">
+          <h1 id="home-title">Kajian kitab,<br /> <span>setahap demi setahap.</span></h1>
           <p className="home-teacher">Bersama Ustadz Abu Haidar As-Sundawy <span>hafizhahullah</span></p>
           <form className="home-search" role="search" onSubmit={searchPrograms}>
             <label className="sr-only" htmlFor="home-search">Cari judul kajian atau kitab</label>
-            <input id="home-search" type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={PUBLIC_SEARCH_LIMIT} placeholder="Judul atau kitab" />
-            <button type="submit"><Search size={18} aria-hidden="true" /> Cari</button>
+            <Search size={19} aria-hidden="true" />
+            <input id="home-search" type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={PUBLIC_SEARCH_LIMIT} placeholder="Cari judul atau kitab" />
+            <button type="submit">Cari</button>
           </form>
           <div className="home-intro-actions">
-            <Link className="home-action home-action--solid" to={user ? (isAdmin ? '/admin' : '/dashboard') : catalog}>
-              {user ? (isAdmin ? 'Buka portal admin' : 'Lanjut belajar') : 'Jelajahi program'} <ArrowRight size={17} aria-hidden="true" />
+            <Link className="home-action home-action--link" to={user ? (isAdmin ? '/admin' : '/dashboard') : catalog}>
+              <BookOpen size={18} aria-hidden="true" />{user ? (isAdmin ? 'Buka portal admin' : 'Lanjut belajar') : 'Jelajahi program'}
             </Link>
-            <Link className="home-action home-action--link" to={user ? catalog : '/login'}>
-              {user ? 'Katalog kajian' : 'Masuk ke ruang belajar'}
+            <Link className="home-action home-action--link" to={schedulePath}>
+              <CalendarDays size={18} aria-hidden="true" /> Lihat jadwal
             </Link>
           </div>
-        </section>
+        </div>
+        <AppImage className="home-art" src="/majelis-ilmu.webp" alt="" width={1280} height={853} loading="eager" fetchPriority="high" />
+      </section>
 
-        <section className="home-agenda" aria-labelledby="home-agenda-title">
-          <div className="home-agenda-heading">
-            <CalendarDays size={22} aria-hidden="true" />
+        {!scheduleRestricted && <section className="home-agenda" aria-labelledby="home-agenda-title">
+          <div className="home-section-heading">
             <h2 id="home-agenda-title">Agenda terdekat</h2>
+            <Link className="home-action home-action--link" to={schedulePath}>Semua jadwal <ArrowRight size={16} aria-hidden="true" /></Link>
           </div>
           {agendas.length ? (
             <ul className="home-agenda-list">
@@ -95,22 +102,26 @@ export function HomePage() {
                 const stream = getAgendaStream(agenda);
                 const venue = venueNames.get(agenda.venueId) || agenda.venueName;
                 return <li key={agenda.id}>
-                  <p className="home-meta home-agenda-time">
-                    <time dateTime={agenda.date}>{formatAgendaDate(agenda.date)}</time>
-                    {agenda.startTime && <span>{agenda.startTime} WIB</span>}
-                  </p>
-                  <Link className="home-agenda-title" to={`${schedulePath}?${new URLSearchParams({ agenda: agenda.id })}`}>{agenda.title}<ArrowRight size={16} aria-hidden="true" /></Link>
-                  {venue && <p className="home-meta">{venue}</p>}
-                  {stream && <a href={stream} target="_blank" rel="noopener noreferrer" className="home-action home-action--link">
-                    Buka siaran <ExternalLink size={14} aria-hidden="true" />
-                  </a>}
+                  <time dateTime={agenda.date} className="home-date" aria-label={agendaDateText(agenda.date)}>
+                    <strong>{agenda.date.slice(-2)}</strong>
+                    {new Date(agenda.date).toLocaleDateString('id-ID', { month: 'short', timeZone: 'Asia/Jakarta' })}
+                  </time>
+                  <div>
+                    <p className="home-meta home-agenda-time">
+                      <Clock3 size={15} aria-hidden="true" />
+                      {agendaDateText(agenda.date).split(',')[0]} · {agendaTimeText(agenda)}
+                    </p>
+                    <Link className="home-agenda-title" to={`${schedulePath}?${new URLSearchParams({ agenda: agenda.id })}`}>{agenda.title}<ArrowRight size={16} aria-hidden="true" /></Link>
+                    {venue && <p className="home-meta home-agenda-time"><MapPin size={15} aria-hidden="true" />{venue}</p>}
+                    {stream && <a href={stream} target="_blank" rel="noopener noreferrer" className="home-action home-action--link">
+                      Buka siaran <ExternalLink size={14} aria-hidden="true" />
+                    </a>}
+                  </div>
                 </li>;
               })}
             </ul>
           ) : <SectionState query={schedulesQuery} label="agenda" empty="Belum ada agenda mendatang." />}
-          <Link className="home-action home-action--link" to={schedulePath}>Semua jadwal <ArrowRight size={16} aria-hidden="true" /></Link>
-        </section>
-      </div>
+        </section>}
 
       <div className="home-learning">
         <section aria-labelledby="home-programs-title">
@@ -121,7 +132,9 @@ export function HomePage() {
           {featured ? (
             <div className="home-programs">
               <Link to={`${catalog}/${encodeURIComponent(featured.id)}`} className="home-featured">
-                <AppImage className="home-featured-image" kind="program" src={featured.coverImage} alt={featured.title} />
+                {featured.coverImage
+                  ? <AppImage className="home-featured-image" kind="program" src={featured.coverImage} alt="" />
+                  : <span className="home-book" role="img" aria-label={featured.title + ' — Gambar belum tersedia'}><BookOpen aria-hidden="true" size={36} /></span>}
                 <div className="home-featured-body">
                   <p className="home-meta">{programCategoryLabel(featured.category)}</p>
                   <h3>{featured.title}</h3>

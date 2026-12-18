@@ -336,7 +336,7 @@ export function AdminCurriculumPage() {
   const isSavingModule = Boolean(
     createChapterMutation.isPending || updateChapterMutation.isPending,
   );
-  const moduleDialog = useDialog({
+  const { ref: moduleDialogRef, close: closeModuleDialog } = useDialog({
     open: !!moduleForm,
     onClose: () => setModuleForm(null),
     pending: isSavingModule,
@@ -656,7 +656,7 @@ export function AdminCurriculumPage() {
       {moduleForm && (
         <div className="fixed inset-0 z-[110] flex items-end justify-center bg-white/85 sm:items-center sm:p-4">
           <div
-            ref={moduleDialog.ref}
+            ref={moduleDialogRef}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
@@ -694,7 +694,7 @@ export function AdminCurriculumPage() {
               <button
                 type="button"
                 disabled={isSavingModule}
-                onClick={moduleDialog.close}
+                onClick={closeModuleDialog}
                 className="min-h-11 rounded-lg border px-4"
               >
                 Batal

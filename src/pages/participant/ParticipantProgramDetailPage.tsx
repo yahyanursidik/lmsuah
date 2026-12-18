@@ -6,6 +6,7 @@ import { BookOpen, CheckCircle2, ChevronRight, Play } from 'lucide-react';
 import { getProgramProgress, getUserLessonProgress } from '@/lib/userStore';
 import { useLearningData } from '@/lib/useLearningData';
 import { LearningSyncNotice } from '@/components/ui/LearningSyncNotice';
+import { DashboardState } from '@/components/ui/DashboardState';
 
 export function ParticipantProgramDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -31,38 +32,36 @@ export function ParticipantProgramDetailPage() {
   const progress = getUserLessonProgress(userId);
   const info = getProgramProgress(userId, programLessons);
 
-  if (programQuery.isLoading || lessonsQuery.isLoading) {
-    return <div className="h-64 animate-pulse rounded-xl bg-stone-200 motion-reduce:animate-none" />;
-  }
+  if (programQuery.isLoading || lessonsQuery.isLoading || learning.loading) return <DashboardState loading="Memuat pertemuan…" />;
+  if (programQuery.isError || lessonsQuery.isError) return <DashboardState error="Program atau daftar pertemuan belum dapat dimuat."
+    onRetry={() => programQuery.isError ? programQuery.refetch() : lessonsQuery.refetch()} busy={programQuery.isFetching || lessonsQuery.isFetching} />;
 
   if (!program) {
-    return <div className="py-12 text-center"><p className="text-sm font-semibold text-slate-700">Program tidak ditemukan.</p></div>;
+    return <div className="py-12 text-center"><h1 className="text-lg font-bold">Program tidak ditemukan.</h1><Link to="/belajar" className="dash-link">Kembali ke kajian saya</Link></div>;
   }
 
+  const next = programLessons.find(lesson => !progress.some(item => item.lessonId === lesson.id && item.isCompleted));
   return (
     <div className="space-y-6 pb-12">
       <LearningSyncNotice {...learning} />
-      {lessonsQuery.isError && <p role="alert" className="text-rose-800">Pertemuan gagal dimuat. <button onClick={() => lessonsQuery.refetch()} className="min-h-11 underline">Coba lagi</button></p>}
-      <div className="mb-4 text-sm font-semibold text-slate-500">
-        <Link to="/belajar" className="hover:text-emerald-700">Kajian Saya</Link>
-        <span className="mx-2">/</span>
-        <span className="text-slate-900">{program.title}</span>
-      </div>
 
       <header className="rounded-2xl bg-white p-6 border border-stone-200 shadow-sm">
         {program.coverImage && <div className="mb-5 h-48 overflow-hidden rounded-xl sm:h-64"><AppImage src={String(program.coverImage)} alt={`Sampul ${program.title}`} kind="program" loading="eager" className="h-full w-full object-cover" /></div>}
         <h1 className="text-2xl font-bold tracking-tight text-slate-950">{program.title}</h1>
         <p className="mt-2 text-sm leading-6 text-slate-600">{program.description || 'Deskripsi program belum tersedia.'}</p>
         
-        <div className="mt-6">
-          <div className="flex items-center justify-between text-xs">
+        {!learning.error && programLessons.length > 0 && <div className="mt-6">
+          <div className="flex flex-wrap gap-2 items-center justify-between text-xs">
             <span className="font-semibold text-slate-500">Progres Belajar</span>
             <span className="font-bold text-slate-900">{info.completedCount} dari {info.totalCount} pertemuan selesai ({info.percentage}%)</span>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-stone-100">
             <div className="h-full rounded-full bg-emerald-700" style={{ width: `${info.percentage}%` }} />
           </div>
-        </div>
+          {next && <Link className="portal-button portal-button--primary mt-4" to={'/belajar/lesson/' + next.id}>
+            <Play size={16} /> Buka pertemuan {next.sequence}
+          </Link>}
+        </div>}
       </header>
 
       <section>

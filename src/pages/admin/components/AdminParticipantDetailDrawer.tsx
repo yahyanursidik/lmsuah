@@ -31,20 +31,15 @@ interface AdminParticipantDetailDrawerProps {
 
 export function AdminParticipantDetailDrawer({ userId, onClose }: AdminParticipantDetailDrawerProps) {
   const [data, setData] = useState<ParticipantDetailData | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!userId) {
-      setData(null);
-      return;
-    }
-
+    if (!userId) return;
+    const controller = new AbortController();
     const loadData = async () => {
-      setIsLoading(true);
-      setError('');
       try {
-        const response = await fetchWrapper(`/api/admin/participants?id=${userId}`);
+        const response = await fetchWrapper(`/api/admin/participants?id=${encodeURIComponent(userId)}`, { signal: controller.signal });
         const result = await response.json();
         const payload = result.data || result;
         if (response.ok && payload.participant) {
@@ -53,13 +48,14 @@ export function AdminParticipantDetailDrawer({ userId, onClose }: AdminParticipa
           throw new Error(payload.error || 'Gagal memuat detail peserta');
         }
       } catch (err) {
-        setError(getErrorMessage(err, 'Terjadi kesalahan saat memuat data'));
+        if (!controller.signal.aborted) setError(getErrorMessage(err, 'Terjadi kesalahan saat memuat data'));
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
 
-    loadData();
+    void loadData();
+    return () => controller.abort();
   }, [userId]);
 
   if (!userId) return null;

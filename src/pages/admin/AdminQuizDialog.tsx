@@ -1,3 +1,4 @@
+import { useAdminAccess } from './components/admin-access';
 import { useEffect, useRef, useState } from "react";
 import { useOne, useUpdate } from "@refinedev/core";
 import {
@@ -165,12 +166,13 @@ function QuestionCard({
               name={`correct-${index}`}
               checked={Boolean(options[optionIndex]?.isCorrect)}
               onChange={() => markCorrect(optionIndex)}
-              aria-label={`Jawaban benar opsi ${optionIndex + 1}`}
-              className="h-4 w-4 accent-emerald-500"
+              aria-label={`Jawaban benar opsi ${optionIndex + 1} untuk soal ${index + 1}`}
+              className="size-6 shrink-0 accent-emerald-700"
             />
             <input
               required
               {...register(`questions.${index}.options.${optionIndex}.text`)}
+              aria-label={`Opsi ${optionIndex + 1} untuk soal ${index + 1}`}
               placeholder={`Opsi ${optionIndex + 1}`}
               className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-700 bg-white px-3 text-sm text-slate-900 outline-none placeholder:text-slate-600 focus:border-emerald-400"
             />
@@ -218,7 +220,10 @@ export function AdminQuizDialog({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const { canPublishContent } = useAdminAccess();
   const [feedback, setFeedback] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (feedback) errorRef.current?.focus(); }, [feedback]);
   const lessonQuery = useOne<LessonRecord>({
     resource: "lessons",
     id: lessonId,
@@ -249,7 +254,12 @@ export function AdminQuizDialog({
       baseRevision.current = lessonQuery.result.updatedAt;
       reset(
         lessonQuery.result.quiz
-          ? { ...lessonQuery.result.quiz, enabled: true }
+          ? {
+              ...lessonQuery.result.quiz,
+              description: lessonQuery.result.quiz.description ?? '',
+              questions: lessonQuery.result.quiz.questions.map(question => ({ ...question, explanation: question.explanation ?? '' })),
+              enabled: true,
+            }
           : defaults(),
       );
     }
@@ -260,7 +270,17 @@ export function AdminQuizDialog({
     ...quiz
   }) => {
     setFeedback(null);
-    if (lessonQuery.query.isError || !lessonQuery.result) return;
+    if (mutation.isPending || lessonQuery.query.isError || !lessonQuery.result) return;
+    if (isEnabled && (!quiz.title.trim() || quiz.questions.some(item =>
+      !item.text.trim() || item.options.some(option => !option.text.trim())))) {
+      setFeedback('Isi judul kuis, pertanyaan, dan semua pilihan jawaban.');
+      return;
+    }
+    if (isEnabled && quiz.questions.some(item =>
+      new Set(item.options.map(option => option.text.trim().toLocaleLowerCase('id-ID'))).size !== item.options.length)) {
+      setFeedback('Pilihan jawaban dalam satu soal harus berbeda.');
+      return;
+    }
     if (
       isEnabled &&
       quiz.questions.some(
@@ -291,7 +311,7 @@ export function AdminQuizDialog({
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-[130] flex items-end justify-center bg-white/85 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="quiz-dialog-title"
@@ -309,8 +329,7 @@ export function AdminQuizDialog({
               Tambah atau kelola kuis
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              {lessonQuery.result?.title || "Memuat pertemuan…"} · passing
-              grade, percobaan, dan bank soal.
+              {lessonQuery.result?.title || "Memuat pertemuan…"} · batas kelulusan, percobaan, dan bank soal.
             </p>
           </div>
           <button
@@ -345,7 +364,7 @@ export function AdminQuizDialog({
             {lessonQuery.result?.quiz?.hasAttempts && <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Kuis sudah dikerjakan peserta. Soal dan aturan dikunci untuk menjaga riwayat; Anda masih dapat menyembunyikan atau menerbitkannya kembali.</p>}
             {feedback && (
               <div
-                role="alert"
+                ref={errorRef} tabIndex={-1} role="alert"
                 className="mb-4 flex items-start gap-2 rounded-lg border border-rose-800 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -387,7 +406,7 @@ export function AdminQuizDialog({
                       </label>
                       <label className="space-y-2">
                         <span className="text-sm font-semibold text-slate-700">
-                          Passing grade (%)
+                          Nilai minimum lulus (%)
                         </span>
                         <input
                           type="number"
@@ -420,8 +439,8 @@ export function AdminQuizDialog({
                         />
                       </label>
                     </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 basis-48">
                         <h3 className="text-sm font-bold text-slate-900">
                           Soal kuis
                         </h3>
@@ -432,7 +451,7 @@ export function AdminQuizDialog({
                       <button
                         type="button"
                         onClick={() => append(newQuestion())}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-700 px-3 text-xs font-bold text-amber-300 hover:bg-amber-950/40"
+                        className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-700 px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
                       >
                         <Plus className="h-3.5 w-3.5" /> Tambah soal
                       </button>
@@ -448,25 +467,18 @@ export function AdminQuizDialog({
                       />
                     ))}
                     {fields.length === 0 && (
-                      <div className="rounded-xl border border-dashed border-slate-700 px-5 py-10 text-center">
+                      <div className="mt-3 rounded-xl border border-dashed border-slate-300 px-5 py-6 text-center">
                         <FileQuestion className="mx-auto h-6 w-6 text-slate-500" />
                         <p className="mt-3 text-sm font-semibold text-slate-700">
                           Belum ada soal
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => append(newQuestion())}
-                          className="mt-3 min-h-10 rounded-lg px-3 text-xs font-bold text-amber-300 hover:bg-amber-950/40"
-                        >
-                          Tambah soal pertama
-                        </button>
                       </div>
                     )}
                     </fieldset>
                     <label className="flex items-center gap-3 rounded-lg border border-slate-700 px-4 py-3">
                       <input
                         type="checkbox"
-                        {...register("isPublished")}
+                        disabled={canPublishContent === false} {...register("isPublished")}
                         className="h-4 w-4 accent-amber-500"
                       />
                       <span className="text-sm font-semibold text-slate-700">

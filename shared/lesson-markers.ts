@@ -1,3 +1,10 @@
+export function formatMarkerTime(seconds: number) {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const minutes = Math.floor(seconds / 60);
+  const time = pad(minutes % 60) + ':' + pad(seconds % 60);
+  return minutes < 60 ? time : pad(Math.floor(minutes / 60)) + ':' + time;
+}
+
 export function parseMarkerLines(value: string) {
   return value.split('\n').map(line => line.trim()).filter(Boolean).map((line, index) => {
     const match = line.match(/^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?\s*\|\s*(.+)$/);

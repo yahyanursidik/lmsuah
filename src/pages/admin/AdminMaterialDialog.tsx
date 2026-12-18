@@ -14,7 +14,7 @@ import {
 import { useFieldArray, useForm, useWatch, type SubmitHandler } from "react-hook-form";
 import { useDialog } from "../../components/ui/useDialog";
 import { ErrorAlert } from "../../components/public/UIStates";
-import { parseMarkerLines } from '../../../shared/lesson-markers';
+import { formatMarkerTime, parseMarkerLines } from '../../../shared/lesson-markers';
 
 export type MaterialType =
   "youtube" | "PDF" | "audio" | "drive" | "DOCX" | "link";
@@ -24,7 +24,7 @@ export interface LessonMaterial {
   url: string;
   filename?: string;
   duration?: string;
-  markers?: Array<{ timestamp: number; title: string }>;
+  markers?: Array<{ timestamp: number; title: string; description?: string }>;
   markerText?: string;
 }
 interface LessonContentRecord {
@@ -58,6 +58,8 @@ export function AdminMaterialDialog({
   onSuccess: () => void;
 }) {
   const [feedback, setFeedback] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (feedback) errorRef.current?.focus(); }, [feedback]);
   const uploading = useUploadsPending();
   const lessonQuery = useOne<LessonContentRecord>({
     resource: "lessons",
@@ -87,15 +89,24 @@ export function AdminMaterialDialog({
   useEffect(() => {
     if (lessonQuery.result && !isDirty) {
       baseRevision.current = lessonQuery.result.updatedAt;
-      reset({ materials: (lessonQuery.result.materials || []).map(material => ({ ...material, markerText: (material.markers || []).map(marker => `${Math.floor(marker.timestamp / 60)}:${String(marker.timestamp % 60).padStart(2, '0')} | ${marker.title}`).join('\n') })) });
+      reset({ materials: (lessonQuery.result.materials || []).map(material => ({ ...material, filename: material.filename ?? '', duration: material.duration ?? '', markerText: (material.markers || []).map(marker => `${formatMarkerTime(marker.timestamp)} | ${marker.title}`).join('\n') })) });
     }
   }, [lessonQuery.result, reset, isDirty]);
 
   const submit: SubmitHandler<MaterialFormData> = ({ materials: values }) => {
-    if (lessonQuery.query.isError || !lessonQuery.result) return;
+    if (mutation.isPending || uploading || lessonQuery.query.isError || !lessonQuery.result) return;
+    if (!values.length && lessonQuery.result.materials?.length && !window.confirm('Hapus semua materi dari pertemuan ini?')) return;
     setFeedback(null);
     let parsed: LessonMaterial[];
-    try { parsed = values.map(material => ({ ...material, ...(material.type === 'youtube' ? { markers: parseMarkerLines(material.markerText || '') } : {}) })); }
+    try {
+      parsed = values.map(({ markerText, markers, ...material }) => {
+        if (material.type !== 'youtube') return material;
+        const times = parseMarkerLines(markerText || '').map(marker => ({
+          ...marker, description: markers?.find(previous => previous.timestamp === marker.timestamp)?.description ?? undefined,
+        }));
+        return { ...material, markers: times };
+      });
+    }
     catch (error) { setFeedback(getError(error)); return; }
     updateLesson(
       { resource: "lessons", id: lessonId, values: { materials: parsed, expectedUpdatedAt: baseRevision.current } },
@@ -113,7 +124,7 @@ export function AdminMaterialDialog({
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-[130] flex items-end justify-center bg-white/85 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="material-dialog-title"
@@ -166,7 +177,7 @@ export function AdminMaterialDialog({
           >
             {feedback && (
               <div
-                role="alert"
+                ref={errorRef} tabIndex={-1} role="alert"
                 className="mb-4 flex items-start gap-2 rounded-lg border border-rose-800 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -218,6 +229,8 @@ export function AdminMaterialDialog({
                         </span>
                         <input
                           type="url"
+                          pattern="https?://.+"
+                          title="Gunakan tautan HTTP atau HTTPS."
                           required
                           {...register(`materials.${index}.url`)}
                           placeholder="https://…"
@@ -285,7 +298,7 @@ export function AdminMaterialDialog({
               </button>
               <button
                 type="submit"
-                disabled={(mutation.isPending || uploading) || lessonQuery.query.isLoading}
+                disabled={!isDirty || mutation.isPending || uploading || lessonQuery.query.isLoading}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-bold text-slate-900 hover:bg-emerald-500 disabled:opacity-50"
               >
                 {(mutation.isPending || uploading) ? (

@@ -89,6 +89,18 @@ describe('Schedule handler regressions without production database writes', () =
       title: 'Baru', updatedBy: 'admin', updatedAt: expect.any(Date),
     });
   });
+  it.each([
+    { date: '2026-02-30' }, { startTime: '25:15' }, { endTime: '07:00' },
+    { startTime: '09:00', endTime: '08:00' }, { startTime: '09:00', endTime: '09:00' },
+  ])('menolak jadwal yang tidak valid %j', async fields => {
+    expect((await call('POST', { ...valid, ...fields })).status).toBe(400);
+    expect(state.insert).not.toHaveBeenCalled();
+  });
+  it('membandingkan waktu baru dengan waktu yang sudah tersimpan', async () => {
+    state.rows = [{ id, startTime: '09:00', endTime: '10:00' }];
+    expect((await call('PATCH', { startTime: '11:00' }, '/' + id)).status).toBe(400);
+    expect(state.update).not.toHaveBeenCalled();
+  });
   it('returns an actionable validation error for a missing venue', async () => {
     const response = await call('POST', { ...valid, venueId: '' });
     expect(response.status).toBe(400);

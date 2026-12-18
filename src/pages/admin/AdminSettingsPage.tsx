@@ -1,7 +1,9 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
  * Hallmark · genre: modern-minimal · macrostructure: settings workbench · design-system: design.md · designed-as-app
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useUnsavedAdminForm } from './components/useUnsavedAdminForm';
+import { getErrorMessage } from '@/lib/error-message';
 import { useOne, useUpdate } from '@refinedev/core';
 import { AlertTriangle, CheckCircle2, FileText, Globe2, LoaderCircle, Save, Settings2, ShieldCheck } from 'lucide-react';
 
@@ -37,6 +39,15 @@ export function AdminSettingsPage() {
   const unavailable = settingsQuery.query.isError || !settingsQuery.result;
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (feedback) feedbackRef.current?.focus(); }, [feedback]);
+  useUnsavedAdminForm(Boolean(draft));
+  const discard = () => {
+    setDraft(undefined);
+    setFeedback(null);
+    void settingsQuery.query.refetch();
+  };
+
   const setForm = (value: SystemSettings) => {
     setDraft(value);
     setFeedback(null);
@@ -44,11 +55,12 @@ export function AdminSettingsPage() {
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
-    if (unavailable || mutation.isPending || !form.siteName.trim()) return;
+    if (unavailable || mutation.isPending || !draft) return;
+    if (form.siteName.trim().length < 3) return setFeedback({ type: 'error', message: 'Nama portal minimal 3 karakter.' });
     setFeedback(null);
-    updateSettings({ resource: 'settings', id: 'general', values: form }, {
+    updateSettings({ resource: 'settings', id: 'general', values: { ...form, siteName: form.siteName.trim(), supportEmail: form.supportEmail.trim() } }, {
       onSuccess: () => { setDraft(undefined); setFeedback({ type: 'success', message: 'Pengaturan sistem berhasil disimpan.' }); },
-      onError: (error) => setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Pengaturan belum dapat disimpan.' }),
+      onError: (error) => setFeedback({ type: 'error', message: getErrorMessage(error, 'Pengaturan belum dapat disimpan.') }),
     });
   };
 
@@ -64,14 +76,6 @@ export function AdminSettingsPage() {
           <h1 className="mt-1.5 break-words text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Pengaturan Sistem</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">Atur identitas portal, akses peserta, publikasi jadwal, dan kebijakan dokumen dari satu tempat.</p>
         </div>
-        <button 
-          type="submit" 
-          disabled={unavailable || mutation.isPending || !draft || !form.siteName.trim()}
-          className="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 transition-colors shadow-xs active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {mutation.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          <span>Simpan pengaturan</span>
-        </button>
       </header>
 
       {unavailable && (
@@ -85,13 +89,13 @@ export function AdminSettingsPage() {
       )}
 
       {feedback && (
-        <div role={feedback.type === 'error' ? 'alert' : 'status'} className={`flex items-center gap-3 rounded-xl border p-4 text-sm ${feedback.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+        <div tabIndex={-1} ref={feedbackRef} role={feedback.type === 'error' ? 'alert' : 'status'} className={`flex items-center gap-3 rounded-xl border p-4 text-sm ${feedback.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
           {feedback.type === 'success' ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /> : <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />}
           <span>{feedback.message}</span>
         </div>
       )}
 
-      {draft && !feedback && <p role="status" className="text-sm text-amber-900">Ada perubahan yang belum disimpan.</p>}
+
       {(!unavailable || draft) && <fieldset disabled={unavailable || mutation.isPending} className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
         <div className="space-y-5">
           <section className="rounded-xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-xs">
@@ -111,7 +115,7 @@ export function AdminSettingsPage() {
                   maxLength={80} 
                   value={form.siteName} 
                   onChange={(event) => setForm({ ...form, siteName: event.target.value })} 
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" 
+                  className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                 />
               </label>
               <label className="space-y-1.5">
@@ -121,7 +125,7 @@ export function AdminSettingsPage() {
                   value={form.supportEmail} 
                   onChange={(event) => setForm({ ...form, supportEmail: event.target.value })} 
                   placeholder="admin@contoh.id" 
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" 
+                  className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                 />
               </label>
               <label className="space-y-1.5 sm:col-span-2">
@@ -129,7 +133,7 @@ export function AdminSettingsPage() {
                 <select 
                   value={form.defaultTimezone} 
                   onChange={(event) => setForm({ ...form, defaultTimezone: event.target.value as SystemSettings['defaultTimezone'] })} 
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                 >
                   <option value="Asia/Jakarta">WIB · Asia/Jakarta</option>
                   <option value="Asia/Makassar">WITA · Asia/Makassar</option>
@@ -173,8 +177,8 @@ export function AdminSettingsPage() {
             <h2 className="text-sm font-bold text-slate-900">Status konfigurasi</h2>
             <dl className="mt-3 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-slate-500">Record aktif</dt>
-                <dd className="font-semibold text-slate-800">general</dd>
+                <dt className="text-slate-500">Konfigurasi</dt>
+                <dd className="font-semibold text-slate-800">Umum</dd>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <dt className="text-slate-500">Zona waktu</dt>
@@ -182,12 +186,20 @@ export function AdminSettingsPage() {
               </div>
               <div className="flex items-center justify-between gap-4">
                 <dt className="text-slate-500">Terakhir diperbarui</dt>
-                <dd className="text-right font-semibold text-slate-800">{form.updatedAt ? new Date(form.updatedAt).toLocaleString('id-ID') : 'Belum tersimpan'}</dd>
+                <dd className="text-right font-semibold text-slate-800">{form.updatedAt ? new Date(form.updatedAt).toLocaleString('id-ID', { timeZone: form.defaultTimezone, timeZoneName: 'short' }) : 'Belum tersimpan'}</dd>
               </div>
             </dl>
           </section>
         </aside>
       </fieldset>}
+      {(!unavailable || draft) && <footer className="sticky bottom-16 z-10 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm sm:p-3 lg:bottom-3">
+        {draft && <p role="status" className="mr-auto w-full text-xs text-amber-900 sm:w-auto sm:text-sm">Perubahan belum disimpan.</p>}
+        {draft && <button type="button" className="portal-button" disabled={mutation.isPending} onClick={discard} aria-label="Batalkan perubahan"><span>Batalkan<span className="hidden sm:inline"> perubahan</span></span></button>}
+        <button type="submit" aria-label={mutation.isPending ? 'Menyimpan…' : 'Simpan pengaturan'} disabled={unavailable || mutation.isPending || !draft} className="portal-button portal-button--primary">
+          {mutation.isPending ? <LoaderCircle size={16} className="motion-safe:animate-spin"/> : <Save size={16}/>}
+          {mutation.isPending ? 'Menyimpan…' : <span>Simpan<span className="hidden sm:inline"> pengaturan</span></span>}
+        </button>
+      </footer>}
     </form>
   );
 }

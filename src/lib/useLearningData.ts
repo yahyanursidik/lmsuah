@@ -6,7 +6,8 @@ import { portalQueryClient } from './query-client';
 import { cacheLearningData, getLearningBackup, getUserEnrollments, getUserLessonProgress, LEARNING_CHANGED, saveLastPosition, toggleEnrollment, toggleLessonCompletion } from './userStore';
 
 const message = (error: unknown) => error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Data belajar belum dapat disimpan. Coba lagi.';
-const accountState = (userId: string) => ({ userId, active: true, request: 0, ready: false, following: false, writes: 0, progressQueue: new Map<string, Promise<boolean>>() });
+type Snapshot = { userId: string; enrollments: EnrollmentItem[]; progress: LessonProgressItem[] };
+const accountState = (userId: string) => ({ userId, snapshot: undefined as Snapshot | undefined, active: true, request: 0, ready: false, following: false, writes: 0, progressQueue: new Map<string, Promise<boolean>>() });
 
 /** Server is authoritative for real accounts. Demo remains explicitly local. */
 export function useLearningData(userId: string) {
@@ -15,6 +16,7 @@ export function useLearningData(userId: string) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const demo = import.meta.env.DEV && userId.startsWith('demo-');
+  const [snapshot, setSnapshot] = useState<Snapshot>();
   const lifecycle = useRef(accountState(userId));
   useLayoutEffect(() => {
     if (lifecycle.current.userId !== userId) {
@@ -24,6 +26,12 @@ export function useLearningData(userId: string) {
     account.active = true;
     return () => { account.active = false; };
   }, [userId]);
+  // The server result must stay usable even if browser storage is blocked or full.
+  const commit = useCallback((account: ReturnType<typeof accountState>, enrollments: EnrollmentItem[], progress: LessonProgressItem[], backup = false) => {
+    cacheLearningData(account.userId, enrollments, progress, backup);
+    account.snapshot = { userId: account.userId, enrollments, progress };
+    setSnapshot(account.snapshot);
+  }, []);
   const refresh = useCallback(async (force = true) => {
     const account = lifecycle.current;
     if (account.userId !== userId || !account.active || account.following || account.writes > 0) return;
@@ -50,12 +58,12 @@ export function useLearningData(userId: string) {
         ]),
       });
       if (!current()) return;
-      cacheLearningData(userId, enrollments.data, progress.data, true);
+      commit(account, enrollments.data, progress.data, true);
       account.ready = true;
       setError('');
     } catch (cause) { if (current()) setError(message(cause)); }
     finally { if (current()) setLoading(false); }
-  }, [demo, userId]);
+  }, [commit, demo, userId]);
   useEffect(() => { void refresh(false); }, [refresh]);
   useEffect(() => {
     const changed = () => setRevision(value => value + 1);
@@ -72,12 +80,13 @@ export function useLearningData(userId: string) {
     try {
       if (demo) { toggleEnrollment(userId, programId); window.dispatchEvent(new Event(LEARNING_CHANGED)); }
       else {
-        const active = getUserEnrollments(userId).some(item => item.programId === programId && item.status === 'active');
+        const data = account.snapshot!;
+        const active = data.enrollments.some(item => item.programId === programId && item.status !== 'dropped');
         const response = await fetchWrapper('/api/enrollments', { method: 'POST', body: JSON.stringify({ programId, status: active ? 'dropped' : 'active' }) });
         const body = await readJsonResponse(response, '/api/enrollments');
         portalQueryClient.removeQueries({ queryKey: ['learning-data', userId], exact: true });
         if (!current()) return false;
-        cacheLearningData(userId, [...getUserEnrollments(userId).filter(item => item.programId !== programId), body.data], getUserLessonProgress(userId));
+        commit(account, [...data.enrollments.filter(item => item.programId !== programId), body.data], account.snapshot!.progress);
       }
       return true;
     } catch (cause) { if (current()) setError(message(cause)); return false; }
@@ -102,7 +111,8 @@ export function useLearningData(userId: string) {
         const body = await readJsonResponse(response, '/api/progress');
         portalQueryClient.removeQueries({ queryKey: ['learning-data', userId], exact: true });
         if (!current()) return false;
-        cacheLearningData(userId, getUserEnrollments(userId), [...getUserLessonProgress(userId).filter(item => item.lessonId !== lessonId), body.data]);
+        const data = account.snapshot!;
+        commit(account, data.enrollments, [...data.progress.filter(item => item.lessonId !== lessonId), body.data]);
       }
         return true;
       } catch (cause) { if (current()) setError(message(cause)); return false; }
@@ -114,12 +124,13 @@ export function useLearningData(userId: string) {
       if (account.progressQueue.get(lessonId) === operation) account.progressQueue.delete(lessonId);
       if (current()) setPending(account.following || account.writes > 0);
     }
-  }, [demo, userId]);
+  }, [commit, demo, userId]);
   const exportBackup = () => {
     const backup = getLearningBackup(userId);
     if (!backup) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = 'cadangan-belajar.json'; link.click(); URL.revokeObjectURL(url);
   };
-  return { revision, loading, pending, error, refresh, follow, saveProgress, hasLocalBackup: Boolean(getLearningBackup(userId)), exportBackup, enrollments: getUserEnrollments(userId), progress: getUserLessonProgress(userId) };
+  const server = !demo && snapshot?.userId === userId ? snapshot : undefined;
+  return { revision, loading, pending, error, refresh, follow, saveProgress, hasLocalBackup: Boolean(getLearningBackup(userId)), exportBackup, enrollments: server?.enrollments ?? getUserEnrollments(userId), progress: server?.progress ?? getUserLessonProgress(userId) };
 }

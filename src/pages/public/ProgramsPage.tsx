@@ -29,7 +29,7 @@ export function ProgramsPage() {
   return (
     <div className={'public-discovery' + (catalog.startsWith('/belajar/') ? ' public-discovery--embedded' : '')}>
       <SEOHead title="Program Kajian Kitab" description="Pilih program kajian kitab, buka kurikulum, dan simak pertemuan Ustadz Abu Haidar As-Sundawy." />
-      <DiscoveryHeader title="Program kajian kitab" description="Temukan kitab atau topik, lalu buka kurikulum untuk mulai belajar."
+      <DiscoveryHeader title={catalog.startsWith('/belajar/') ? 'Katalog kajian' : 'Program kajian kitab'} description="Temukan kitab atau topik, lalu buka kurikulum untuk mulai belajar."
         actions={<>
           <Link className="discovery-action" to={schedule}><CalendarDays size={17} aria-hidden="true" /> Jadwal kajian</Link>
           <Link className="discovery-action discovery-action--text" to="/speaker"><UserRound size={17} aria-hidden="true" /> Profil pemateri</Link>

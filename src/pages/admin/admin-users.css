@@ -1,19 +1,53 @@
-.admin-user-directory :is(th, td) { padding-inline: 1rem; overflow-wrap: anywhere; }
-.admin-user-directory td svg { flex-shrink: 0; }
-.admin-user-directory td:last-child:has(button) { width: 15rem; }
-
+.directory-tabs { display: flex; border-bottom: 1px solid var(--color-line); }
+.directory-tabs button, .directory-actions button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  color: var(--color-ink-2); gap: .5rem; font-size: .875rem; font-weight: 600; padding: .5rem .75rem;
+}
+.directory-tabs button { flex: 0 1 auto; border-bottom: 3px solid transparent; }
+.directory-tabs button[aria-pressed=true] { color: var(--color-accent); border-color: currentColor; }
+.directory-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+.directory-filters label { display: grid; gap: .375rem; font-size: .875rem; font-weight: 600; color: var(--color-ink); min-width: min(12rem, 100%); max-width: 100%; }
+.directory-filters :is(input, select) {
+  width: 100%; min-width: 0; background: white; font-weight: 400; min-height: 44px;
+  border: 1px solid #c6ced5; padding-inline: .75rem; border-radius: .5rem;
+}
+.admin-user-directory { scroll-margin-top: 6rem; border-radius: .75rem; border: 1px solid #dce2e6; background: white; color: var(--color-ink); font-size: .875rem; }
+.admin-user-directory table { width: 100%; text-align: left; }
+.admin-user-directory tr { border-top: 1px solid #e1e6e9; }
+.admin-user-directory :is(th, td) { padding: .8rem 1rem; overflow-wrap: anywhere; }
+.admin-user-directory th { background: #f6f8fa; color: var(--color-ink-2); font-size: .8125rem; }
+.admin-user-directory td svg, .directory-tabs svg { flex-shrink: 0; }
+.directory-name { min-height: 44px; font-weight: 650; color: var(--color-accent); text-align: left; text-decoration: underline; text-underline-offset: .2em; }
+.directory-tag { display: inline-block; padding: .25rem .5rem; width: fit-content; font-size: .8125rem; font-weight: 600; border-radius: .375rem; color: #344153; background: #eef1f4; }
+.directory-tag[data-status=active] { background: #e4f7ed; color: #095c46; }
+.directory-tag[data-status=completed] { background: #e6f2ff; color: #154d88; }
+.directory-tag[data-status=admin] { background: #fff4d9; color: #814312; }
+.directory-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; font-size: .75rem; color: var(--color-ink-2); }
+.directory-actions button { font-size: .8125rem; padding-inline: .5rem; gap: .375rem; border-radius: .5rem; border: 1px solid #dce2e6; }
+.directory-actions svg { height: 1rem; width: 1rem; }
+.directory-actions button:hover, .directory-tabs button:hover { color: var(--color-accent); background: #eff7f2; }
+@media (min-width: 78.01rem) {
+  .admin-user-directory table { table-layout: fixed; }
+  .admin-user-directory table:has(.directory-actions) th:last-child { width: 20%; }
+}
 @media (max-width: 78rem) {
   .admin-user-directory :is(table, tbody, tr, td) { display: block; min-width: 0; }
   .admin-user-directory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .admin-user-directory tr { padding: 1rem; }
+  .admin-user-directory tr { padding: .75rem 1rem; }
   .admin-user-directory td { padding: .375rem 0; }
   .admin-user-directory td[data-label] {
-    display: grid;
-    grid-template-columns: minmax(5rem, 30%) minmax(0, 1fr);
-    align-items: center;
-    gap: .5rem;
+    display: grid; grid-template-columns: minmax(5rem, 30%) minmax(0, 1fr); align-items: center; gap: .5rem;
   }
   .admin-user-directory td[data-label]::before { content: attr(data-label); font-size: .75rem; font-weight: 600; color: var(--color-ink-2); }
-  .admin-user-directory td:last-child:has(button) { width: 100%; }
-  .admin-user-directory td:last-child:has(button) > div { justify-content: flex-start; }
+}
+@media (max-width: 36rem) {
+  .directory-tabs button { flex: 1; padding: .5rem .35rem; font-size: .8125rem; }
+  .directory-filters label { width: 100%; flex-basis: 100%; }
+  .directory-filters :is(input, select) { font-size: 1rem; }
+}
+
+@media (max-width: 23rem) {
+  .admin-user-directory td[data-label] { grid-template-columns: 1fr; gap: .125rem; }
+  #admin-content .directory-tools .portal-button,
+  #admin-content .directory-actions .portal-button { padding-inline: .5rem; font-size: .8125rem; gap: .25rem; }
 }

@@ -3,8 +3,11 @@
  * contrast: pass
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Download, ExternalLink, FileAudio, FileText, Link2, Maximize2, Minimize2 } from 'lucide-react';
+import { Play, Download, ExternalLink, FileAudio, FileText, Link2, Maximize2, Minimize2 } from 'lucide-react';
+import { AppImage } from '../ui/AppImage';
 import { useDialog } from '../ui/useDialog';
+import { isWebLink } from '../../../shared/web-link';
+import { formatMarkerTime } from '../../../shared/lesson-markers';
 import { accessPath } from '@/lib/access-path';
 
 export type ViewableMaterial = {
@@ -24,6 +27,7 @@ type MaterialViewerProps = {
   compact?: boolean;
   allowDownload?: boolean;
   startAtSeconds?: number;
+  playVideo?: boolean;
 };
 
 const youtubeId = (url: string) => url.match(/(?:youtu\.be\/|v=|embed\/)([\w-]{11})/)?.[1];
@@ -40,7 +44,8 @@ export function MaterialViewer(props: MaterialViewerProps) {
   return <MaterialPreview key={JSON.stringify([type, url, requiresAuth])} {...props} />;
 }
 
-function MaterialPreview({ material, tone = 'participant', compact = false, allowDownload = true, startAtSeconds = 0 }: MaterialViewerProps) {
+function MaterialPreview({ material, tone = 'participant', compact = false, allowDownload = true, startAtSeconds = 0, playVideo = false }: MaterialViewerProps) {
+  const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
@@ -87,7 +92,7 @@ function MaterialPreview({ material, tone = 'participant', compact = false, allo
 
   const shell = isAdmin ? 'border-slate-700 bg-slate-950 text-slate-100' : 'border-stone-200 bg-white text-slate-950';
   const toolbar = isAdmin ? 'border-slate-700 bg-slate-900' : 'border-stone-200 bg-stone-50';
-  const muted = isAdmin ? 'text-slate-300' : 'text-slate-500';
+  const muted = isAdmin ? 'text-slate-300' : 'text-slate-600';
   const action = isAdmin
     ? 'border-slate-700 text-slate-200 hover:bg-slate-800 focus-visible:ring-emerald-400 active:bg-slate-700'
     : 'border-stone-300 text-slate-700 hover:bg-stone-100 focus-visible:ring-emerald-700 active:bg-stone-200';
@@ -97,10 +102,29 @@ function MaterialPreview({ material, tone = 'participant', compact = false, allo
     <p className="mt-2 text-sm text-slate-600">Gunakan akun peserta yang memiliki akses ke materi ini.</p>
     <a className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-4 text-sm font-semibold" href={accessPath('/login', window.location.pathname + window.location.search)}>Masuk & lanjutkan membaca</a>
   </div>;
+  if (!isWebLink(material.url) && !/^\/api\/transcript-file\/[\w-]+(?:[/?#].*)?$/.test(material.url)) {
+    return <p role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-900">Alamat materi tidak dapat dibuka. Pilih materi lain atau hubungi pengelola.</p>;
+  }
   if (videoId) {
-    return <div className={`aspect-video overflow-hidden rounded-xl border bg-slate-950 ${isAdmin ? 'border-slate-700' : 'border-stone-300'}`}>
-      <iframe className="h-full w-full" src={`https://www.youtube-nocookie.com/embed/${videoId}?start=${Math.floor(startAtSeconds)}&rel=0&modestbranding=1`} title={label} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
-    </div>;
+    const offset = Math.max(0, Math.floor(startAtSeconds));
+    const embed = 'https://www.youtube-nocookie.com/embed/' + videoId + '?start=' + offset + '&rel=0' + (playVideo || playing ? '&autoplay=1' : '');
+    const external = 'https://www.youtube.com/watch?v=' + videoId + (offset ? '&t=' + offset + 's' : '');
+    return <>
+      <div className="aspect-video overflow-hidden rounded-xl border border-stone-300 bg-slate-950">
+        {isAdmin || playVideo || playing
+          ? <iframe className="h-full w-full" src={embed} title={label} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+          : <button type="button" onClick={() => setPlaying(true)} title={label}
+              className="group relative flex h-full w-full items-end justify-center pb-2 sm:pb-5 focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-white">
+              <AppImage src="/majelis-ilmu.webp" kind="program" loading="eager" alt="" width={1280} height={853} className="absolute inset-0 h-full w-full object-cover" />
+              <span className="relative flex min-h-11 items-center gap-2 rounded-full bg-emerald-950 px-5 text-sm font-bold text-white shadow-md group-hover:bg-emerald-800">
+                <Play size={18} fill="currentColor" aria-hidden="true" /> {offset ? 'Putar dari ' + formatMarkerTime(offset) : 'Putar video'}
+              </span>
+            </button>}
+      </div>
+      {!isAdmin && <a href={external} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-emerald-800 hover:underline">
+        Buka di YouTube <ExternalLink size={15} aria-hidden="true" /><span className="sr-only"> (tab baru)</span>
+      </a>}
+    </>;
   }
 
   if (material.type === 'audio') {
@@ -115,12 +139,12 @@ function MaterialPreview({ material, tone = 'participant', compact = false, allo
   const pdfPanel = (fullScreen: boolean) => <div className={`flex min-h-0 flex-col overflow-hidden border ${fullScreen ? 'h-full rounded-none' : 'rounded-xl'} ${shell}`}>
     <div className={`flex flex-wrap min-h-14 items-center gap-2 border-b p-2 sm:px-4 ${toolbar}`}>
       <FileText className="h-5 w-5 shrink-0 text-rose-500" aria-hidden="true" />
-      <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{label}</p><p className={`hidden text-[11px] sm:block ${muted}`}>PDF · gunakan toolbar dokumen untuk zoom, halaman, dan pencarian</p></div>
+      <div className="min-w-0 flex-1"><p className="break-words text-sm font-bold">{label}</p><p className={`hidden text-[11px] sm:block ${muted}`}>PDF · gunakan toolbar dokumen untuk zoom, halaman, dan pencarian</p></div>
       <div className="flex shrink-0 items-center gap-1">
-        {!fullScreen && <button type="button" onClick={() => setExpanded(true)} aria-label="Perbesar pratinjau PDF" className={`flex h-10 w-10 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><Maximize2 className="h-4 w-4" aria-hidden="true" /></button>}
-        {fullScreen && <button type="button" onClick={() => setExpanded(false)} aria-label="Keluar dari layar penuh" className={`flex h-10 w-10 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><Minimize2 className="h-4 w-4" aria-hidden="true" /></button>}
-        <a href={material.url} target="_blank" rel="noreferrer" aria-label="Buka PDF di tab baru" className={`flex h-10 w-10 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><ExternalLink className="h-4 w-4" aria-hidden="true" /></a>
-        {downloadAllowed && <a href={material.downloadUrl || material.url} download aria-label="Unduh PDF" className={`flex size-11 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><Download className="h-4 w-4" aria-hidden="true" /></a>}
+        {!fullScreen && <button type="button" onClick={() => setExpanded(true)} aria-label="Perbesar pratinjau PDF" className={`flex h-11 w-11 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><Maximize2 className="h-4 w-4" aria-hidden="true" /></button>}
+        {fullScreen && <button type="button" onClick={() => setExpanded(false)} aria-label="Keluar dari layar penuh" className={`flex h-11 w-11 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><Minimize2 className="h-4 w-4" aria-hidden="true" /></button>}
+        <a href={material.url} target="_blank" rel="noreferrer" aria-label="Buka PDF di tab baru" className={`flex h-11 w-11 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><ExternalLink className="h-4 w-4" aria-hidden="true" /></a>
+        {downloadAllowed && <a href={material.downloadUrl && (isWebLink(material.downloadUrl) || material.downloadUrl.startsWith('/api/transcript-file/')) ? material.downloadUrl : material.url} download aria-label="Unduh PDF" className={`flex size-11 items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 ${action}`}><Download className="h-4 w-4" aria-hidden="true" /></a>}
       </div>
     </div>
     <div className="relative min-h-0 flex-1 bg-stone-200">
@@ -129,7 +153,7 @@ function MaterialPreview({ material, tone = 'participant', compact = false, allo
         {checkingPdf ? <div className="min-h-64" /> : <iframe key={previewAttempt} src={pdfUrl} title={`Pratinjau PDF ${label}`} onLoad={() => setFrameLoaded(true)} className={`relative w-full bg-white ${fullScreen ? 'h-full' : compact ? 'h-[28rem] sm:h-[34rem]' : 'h-[65dvh] min-h-[30rem] max-h-[52rem]'}`} />}
       </>}
     </div>
-    <div className={`flex min-h-11 items-center justify-between gap-3 border-t px-3 text-[11px] sm:px-4 ${toolbar} ${muted}`}><span className="min-w-0 truncate">Jika pratinjau kosong, sumber mungkin melarang penyematan.</span><a href={material.url} target="_blank" rel="noreferrer" className="shrink-0 whitespace-nowrap font-bold text-emerald-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Buka langsung</a></div>
+    <div className={`flex min-h-11 items-center justify-between gap-3 border-t px-3 text-[11px] sm:px-4 ${toolbar} ${muted}`}><span className="min-w-0 py-1">Jika PDF kosong, buka di tab baru.</span><a href={material.url} target="_blank" rel="noreferrer" className={'inline-flex min-h-11 shrink-0 items-center whitespace-nowrap font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ' + (isAdmin ? 'text-emerald-300' : 'text-emerald-800')}>Buka langsung</a></div>
   </div>;
 
   return <>

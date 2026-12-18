@@ -1,4 +1,5 @@
 /* Hallmark · genre: modern-minimal · design-system: design.md · component: private PDF workspace */
+import { X } from 'lucide-react';
 import { useRef, useState } from "react";
 import { useGetIdentity, useList, useOne, useUpdate } from "@refinedev/core";
 import { useDialog } from "../../components/ui/useDialog";
@@ -44,6 +45,10 @@ export function AdminTranscriptDialog({
   const capabilities = useOne<{
     id: string;
     privatePdf: boolean;
+    programRevisions: boolean;
+    canUploadTranscripts: boolean;
+    canReviewTranscripts: boolean;
+    canPublishTranscripts: boolean;
     maxPdfBytes: number;
   }>({ resource: "program-capabilities", id: "general" });
   const versions = useList<Version>({
@@ -66,10 +71,15 @@ export function AdminTranscriptDialog({
   } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pending = uploading || mutation.isPending;
+  const canUpload = capabilities.result?.canUploadTranscripts;
+  const canReview = capabilities.result?.canReviewTranscripts;
+  const canPublish = capabilities.result?.canPublishTranscripts;
+  const publishInRevision = capabilities.result?.programRevisions;
+  const needsNote = note.trim().length < 3;
   const { ref: dialogRef, close: closeDialog } = useDialog({
     onClose,
     pending,
-    dirty: Boolean(file || note.trim()),
+    dirty: Boolean(file || note.trim() || title.trim() || downloadable),
   });
   const records = versions.result.data || [];
   const documents = [
@@ -92,6 +102,8 @@ export function AdminTranscriptDialog({
   const upload = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!file || pending) return;
+    if (!documentId && !title.trim()) return setFeedback({ error: true, message: 'Judul dokumen wajib diisi.' });
+    if (!file.size || !file.name.toLowerCase().endsWith('.pdf')) return setFeedback({ error: true, message: 'Pilih berkas PDF yang tidak kosong.' });
     if (file.size > (capabilities.result?.maxPdfBytes || 4194304)) {
       setFeedback({
         error: true,
@@ -108,13 +120,15 @@ export function AdminTranscriptDialog({
           "Content-Type": "application/pdf",
           "X-LMS-Lesson-Id": lessonId,
           "X-LMS-Filename": encodeURIComponent(file.name),
-          "X-LMS-Title": encodeURIComponent(title),
+          "X-LMS-Title": encodeURIComponent(title.trim()),
           "X-LMS-Downloadable": String(downloadable),
           ...(documentId ? { "X-LMS-Document-Id": documentId } : {}),
         },
         body: file,
       });
       setFile(null);
+      setTitle('');
+      setDownloadable(false);
       if (fileInput.current) fileInput.current.value = "";
       setFeedback({
         error: false,
@@ -137,6 +151,7 @@ export function AdminTranscriptDialog({
       });
       return;
     }
+    if (action === 'archive' && !window.confirm('Arsipkan “' + version.title + '” versi ' + version.version + '?')) return;
     update(
       {
         resource: "transcripts",
@@ -158,7 +173,7 @@ export function AdminTranscriptDialog({
     );
   };
   return (
-    <div className="fixed inset-0 z-[130] flex items-end justify-center bg-white/85 sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4">
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -173,17 +188,17 @@ export function AdminTranscriptDialog({
               PDF privat & versi transkrip
             </h2>
             <p className="mt-1 text-sm leading-6 text-slate-600">
-              Unggah → draft → review oleh orang lain → publikasi. Berkas hanya
-              dikirim melalui endpoint bersesi.
+              Minta admin lain memeriksa PDF sebelum menerbitkannya. Hanya pengguna dengan izin baca yang dapat membuka berkas.
             </p>
           </div>
           <button
-            className={button}
+            type="button"
+            className="portal-icon-button"
             disabled={pending}
             onClick={closeDialog}
             aria-label="Tutup pengelolaan PDF"
           >
-            Tutup
+            <X size={18}/>
           </button>
         </header>
         {capabilities.query.isLoading ? (
@@ -227,7 +242,7 @@ export function AdminTranscriptDialog({
               />
             ) : (
               <>
-                <form
+                {canUpload && <form
                   onSubmit={upload}
                   className="space-y-4 rounded-xl border border-slate-200 p-4"
                 >
@@ -297,10 +312,11 @@ export function AdminTranscriptDialog({
                       {uploading ? "Mengunggah…" : "Unggah sebagai draft"}
                     </button>
                   </fieldset>
-                </form>
-                <label className="block text-sm font-semibold">
-                  Catatan tindakan review/publikasi
+                </form>}
+                {records.length > 0 && <label className="block text-sm font-semibold">
+                  Catatan tindakan (minimal 3 karakter)
                   <textarea
+                    disabled={pending}
                     rows={2}
                     maxLength={2000}
                     className={`${control} py-2`}
@@ -308,7 +324,7 @@ export function AdminTranscriptDialog({
                     onChange={(event) => setNote(event.target.value)}
                     placeholder="Jelaskan hasil pemeriksaan atau alasan perubahan status…"
                   />
-                </label>
+                </label>}
                 <section aria-label="Daftar versi PDF" className="space-y-3">
                   {records.map((version) => (
                     <article
@@ -338,23 +354,23 @@ export function AdminTranscriptDialog({
                         >
                           Pratinjau PDF
                         </a>
-                        {["draft", "revision_requested"].includes(
+                        {canUpload && ["draft", "revision_requested"].includes(
                           version.status,
                         ) && (
                           <button
                             className={button}
-                            disabled={pending}
+                            disabled={pending || needsNote}
                             onClick={() => act(version, "submit")}
                           >
                             Ajukan review
                           </button>
                         )}
-                        {version.status === "submitted" && (
+                        {canReview && version.status === "submitted" && (
                           <>
                             <button
                               className={button}
                               disabled={
-                                pending || version.uploadedBy === identity?.id
+                                pending || needsNote || !identity || version.uploadedBy === identity.id
                               }
                               onClick={() => act(version, "approve")}
                             >
@@ -362,26 +378,30 @@ export function AdminTranscriptDialog({
                             </button>
                             <button
                               className={button}
-                              disabled={pending}
+                              disabled={pending || needsNote}
                               onClick={() => act(version, "request_revision")}
                             >
                               Minta revisi
                             </button>
                           </>
                         )}
-                        {version.status === "approved" && (
+                        {version.status === "submitted" && version.uploadedBy === identity?.id &&
+                          <p className="w-full text-sm text-amber-900">Anda mengunggah PDF ini. Mintalah admin lain untuk menyetujuinya.</p>}
+                        {version.status === "approved" && publishInRevision &&
+                          <p className="w-full text-sm text-emerald-900">Pilih versi PDF ini di draf revisi program. PDF akan terbit bersama program.</p>}
+                        {canPublish && version.status === "approved" && !publishInRevision && (
                           <button
                             className={button}
-                            disabled={pending}
+                            disabled={pending || needsNote}
                             onClick={() => act(version, "publish")}
                           >
                             Terbitkan versi
                           </button>
                         )}
-                        {version.status !== "archived" && (
+                        {canPublish && version.status !== "archived" && (
                           <button
                             className={button}
-                            disabled={pending}
+                            disabled={pending || needsNote}
                             onClick={() => act(version, "archive")}
                           >
                             Arsipkan

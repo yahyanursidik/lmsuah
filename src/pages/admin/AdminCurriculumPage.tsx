@@ -1,3 +1,4 @@
+import { useAdminAccess } from './components/admin-access';
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
  * Hallmark · genre: modern-minimal · macrostructure: expandable curriculum workbench · design-system: design.md · designed-as-app
  */
@@ -10,6 +11,8 @@ import {
   useUpdate,
 } from "@refinedev/core";
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpenCheck,
   ChevronDown,
   Edit3,
@@ -83,6 +86,9 @@ function MeetingCard({
   onDelete,
   onMove,
   moving,
+  first,
+  last,
+  privatePdf,
   onChanged,
 }: {
   lesson: CurriculumLessonItem;
@@ -93,6 +99,9 @@ function MeetingCard({
   onDelete: () => void;
   onMove: (direction: number) => void;
   moving: boolean;
+  first: boolean;
+  last: boolean;
+  privatePdf: boolean;
   onChanged: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -103,6 +112,8 @@ function MeetingCard({
     id: lesson.id,
     queryOptions: { enabled: expanded },
   });
+  const { canWriteContent, canPublishContent } = useAdminAccess();
+  const readOnly = canWriteContent === false || (canPublishContent === false && lesson.status !== 'draft');
   const detail = detailQuery.result;
   const materials = [...(detail?.materials || []), ...(detail?.transcripts || [])];
   const activeMaterial = materials[previewIndex] || materials[0];
@@ -118,8 +129,6 @@ function MeetingCard({
   return (
     <article id={'meeting-' + lesson.id} tabIndex={highlighted ? -1 : undefined} aria-label={highlighted ? 'Pertemuan dipilih: ' + lesson.title : undefined} className={`scroll-mt-24 overflow-hidden rounded-xl border bg-slate-50 ${highlighted ? 'border-emerald-700 focus:outline-2 focus:outline-emerald-700' : 'border-slate-200'}`}>
       {pdfOpen && <AdminTranscriptDialog lessonId={lesson.id} onClose={() => setPdfOpen(false)} onChanged={() => { void detailQuery.query.refetch(); onChanged(); }} />}
-      <div className="border-b border-slate-200 px-4"><button type="button" onClick={() => setPdfOpen(true)} className="min-h-11 rounded-lg px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">Kelola PDF privat & versi transkrip</button></div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 text-xs text-slate-600"><span>Urutan global {lesson.sequence}</span><button disabled={moving} type="button" onClick={() => onMove(-1)} aria-label={`Naikkan urutan ${lesson.title}`} className="rounded-lg px-3 font-semibold hover:bg-slate-200">↑ Naik</button><button disabled={moving} type="button" onClick={() => onMove(1)} aria-label={`Turunkan urutan ${lesson.title}`} className="rounded-lg px-3 font-semibold hover:bg-slate-200">↓ Turun</button></div>
       <div className="flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-center">
         <button
           type="button"
@@ -150,7 +159,7 @@ function MeetingCard({
                     : "text-amber-600"
                 }
               >
-                {lesson.status === "published" ? "Terbit" : "Draft"}
+                {lesson.status === "published" ? "Terbit" : "Draf"}
               </span>
             </span>
           </span>
@@ -161,20 +170,30 @@ function MeetingCard({
         <div className="flex shrink-0 items-center gap-1 border-t border-slate-200 pt-3 sm:border-0 sm:pt-0">
           <button
             type="button"
-            onClick={onEdit}
+            disabled={readOnly} onClick={onEdit}
+            aria-label={"Edit " + lesson.title}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-xs font-bold text-slate-700 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <Edit3 className="h-3.5 w-3.5" /> Edit
           </button>
           <button
             type="button"
-            onClick={onDelete}
+            disabled={canPublishContent === false} onClick={onDelete}
             aria-label={`Hapus ${lesson.title}`}
             className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-400 hover:bg-rose-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
           >
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 border-t border-slate-200 px-4 text-xs font-semibold text-slate-700">
+        <span className="mr-auto">Urutan program</span>
+        <button disabled={first || moving || readOnly} type="button" onClick={() => onMove(-1)} aria-label={'Naik satu urutan untuk ' + lesson.title}
+          className="inline-flex items-center gap-1 rounded-lg px-2 hover:bg-slate-100 disabled:opacity-50"><ArrowUp size={15}/>Naik</button>
+        <button disabled={last || moving || readOnly} type="button" onClick={() => onMove(1)} aria-label={'Turun satu urutan untuk ' + lesson.title}
+          className="inline-flex items-center gap-1 rounded-lg px-2 hover:bg-slate-100 disabled:opacity-50"><ArrowDown size={15}/>Turun</button>
+        {privatePdf && <button type="button" onClick={() => setPdfOpen(true)} className="inline-flex items-center gap-2 rounded-lg px-2 text-emerald-800 hover:bg-emerald-50">
+          <FileText size={16}/>Kelola PDF privat & versi transkrip</button>}
       </div>
       {expanded && (
         <div className="border-t border-slate-200 bg-white/70 p-4 sm:p-5">
@@ -203,9 +222,10 @@ function MeetingCard({
                     return (
                       <button
                         type="button"
-                        key={`${material.type}-${material.url}`}
+                        key={material.id || `${index}-${material.type}-${material.url}`}
+                        aria-pressed={material === activeMaterial}
                         onClick={() => setPreviewIndex(index)}
-                        className={`flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 text-left text-xs transition-colors ${index === previewIndex ? "border-emerald-700 bg-emerald-50/40 text-emerald-200" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-200"}`}
+                        className={`flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 text-left text-xs transition-colors ${material === activeMaterial ? "border-emerald-700 bg-emerald-50/40 text-emerald-200" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-200"}`}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
                         <span className="min-w-0 flex-1 truncate">
@@ -244,7 +264,7 @@ function MeetingCard({
       <div className="grid border-t border-slate-200 sm:grid-cols-2">
         <button
           type="button"
-          onClick={onMaterial}
+          disabled={readOnly} onClick={onMaterial}
           className="group flex min-h-16 items-center gap-3 px-4 text-left hover:bg-emerald-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
         >
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
@@ -252,7 +272,7 @@ function MeetingCard({
           </span>
           <span>
             <span className="block text-sm font-bold text-emerald-200">
-              Tambah materi
+              {lesson.materialCount ? "Kelola materi" : "Tambah materi"}
             </span>
             <span className="mt-0.5 block text-xs text-slate-500">
               Video, PDF, audio, atau tautan
@@ -261,7 +281,7 @@ function MeetingCard({
         </button>
         <button
           type="button"
-          onClick={onQuiz}
+          disabled={readOnly} onClick={onQuiz}
           className="group flex min-h-16 items-center gap-3 border-t border-slate-200 px-4 text-left hover:bg-amber-50/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400 sm:border-l sm:border-t-0"
         >
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50/60 text-amber-700">
@@ -272,7 +292,7 @@ function MeetingCard({
               {lesson.hasQuiz ? "Kelola kuis" : "Tambah kuis"}
             </span>
             <span className="mt-0.5 block text-xs text-slate-500">
-              Passing grade dan bank soal
+              Nilai kelulusan dan soal
             </span>
           </span>
         </button>
@@ -285,7 +305,9 @@ export function AdminCurriculumPage() {
   const { id: programId } = useParams<{ id: string }>();
   const [params, setParams] = useSearchParams();
   const selectedLessonId = params.get('lesson');
-  const revisionMode = useOutletContext<{ revisionMode: boolean } | undefined>()?.revisionMode;
+  const { canWriteContent, canPublishContent } = useAdminAccess();
+  const { revisionMode, privatePdf, programStatus } = useOutletContext<{ revisionMode: boolean; privatePdf: boolean; programStatus?: string } | undefined>() || {};
+  const moduleLocked = canWriteContent === false || (canPublishContent === false && programStatus !== 'draft');
   const [lessonEditor, setLessonEditor] = useState<{
     lessonId: string | null;
     chapterId?: string;
@@ -316,10 +338,13 @@ export function AdminCurriculumPage() {
     useCreate();
   const { mutate: updateChapter, mutation: updateChapterMutation } =
     useUpdate();
-  const { mutate: deleteChapter } = useDelete();
-  const { mutate: deleteLesson } = useDelete();
+  const { mutate: deleteChapter, mutation: deletingChapter } = useDelete();
+  const { mutate: deleteLesson, mutation: deletingLesson } = useDelete();
   const chapters = chaptersQuery.result.data;
   const lessons = lessonsQuery.result.data;
+  const needle = search.trim().toLocaleLowerCase('id-ID');
+  const matches = (lesson: CurriculumLessonItem) => lesson.title.toLocaleLowerCase('id-ID').includes(needle);
+  const matchCount = lessons.filter(matches).length;
   const ungroupedLessons = useMemo(
     () => lessons.filter((lesson) => !lesson.chapterId),
     [lessons],
@@ -348,19 +373,23 @@ export function AdminCurriculumPage() {
       lessonsQuery.query.refetch(),
     ]);
   const savedContent = () => {
+    void lessonsQuery.query.refetch();
     setFeedback({
       type: "success",
       message: "Konten pertemuan berhasil diperbarui.",
     });
   };
   const moveLesson = (lesson: CurriculumLessonItem, direction: number) => {
-    if (orderMutation.isPending) return;
+    if (orderMutation.isPending || lessonsQuery.query.isFetching || needle) return;
     const ids = lessons.map(item => item.id);
     const index = ids.indexOf(lesson.id);
     const target = index + direction;
     if (target < 0 || target >= ids.length) return;
     [ids[index], ids[target]] = [ids[target]!, ids[index]!];
-    saveOrder({ resource: 'lesson-order', values: { programId, ids } }, { onSuccess: refresh, onError: error => setFeedback({ type: 'error', message: getErrorMessage(error, 'Urutan gagal disimpan.') }) });
+    saveOrder({ resource: 'lesson-order', values: { programId, ids } }, { onSuccess: () => {
+      refresh();
+      setFeedback({ type: 'success', message: 'Urutan pertemuan diperbarui.' });
+    }, onError: error => setFeedback({ type: 'error', message: getErrorMessage(error, 'Urutan gagal disimpan.') }) });
   };
   const saveModule = () => {
     if (!moduleForm?.title.trim() || isSavingModule) return;
@@ -403,6 +432,7 @@ export function AdminCurriculumPage() {
       );
   };
   const removeModule = (chapter: ChapterItem) => {
+    if (deletingChapter.isPending) return;
     const count = lessons.filter(
       (lesson) => lesson.chapterId === chapter.id,
     ).length;
@@ -425,6 +455,7 @@ export function AdminCurriculumPage() {
     );
   };
   const removeLesson = (lesson: CurriculumLessonItem) => {
+    if (deletingLesson.isPending) return;
     if (
       !window.confirm(
         `Hapus pertemuan “${lesson.title}” beserta materi dan kuisnya?`,
@@ -450,7 +481,7 @@ export function AdminCurriculumPage() {
   };
   const lessonList = (items: CurriculumLessonItem[], chapterId?: string) => (
     <div className="space-y-3">
-      {items.filter(lesson => lesson.title.toLocaleLowerCase('id-ID').includes(search.toLocaleLowerCase('id-ID'))).map((lesson) => (
+      {items.filter(matches).map((lesson) => (
         <MeetingCard
           key={lesson.id}
           lesson={lesson}
@@ -462,7 +493,10 @@ export function AdminCurriculumPage() {
           onQuiz={() => setContentDialog({ type: "quiz", lessonId: lesson.id })}
           onDelete={() => removeLesson(lesson)}
           onMove={direction => moveLesson(lesson, direction)}
-          moving={orderMutation.isPending}
+          first={lesson === lessons[0]}
+          last={lesson === lessons.at(-1)}
+          privatePdf={privatePdf === true}
+          moving={orderMutation.isPending || lessonsQuery.query.isFetching || !!needle}
           onChanged={savedContent}
         />
       ))}
@@ -473,7 +507,7 @@ export function AdminCurriculumPage() {
           </p>
           <button
             type="button"
-            onClick={() => setLessonEditor({ lessonId: null, chapterId })}
+            disabled={canWriteContent === false} onClick={() => setLessonEditor({ lessonId: null, chapterId })}
             className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-xs font-bold text-emerald-700 hover:bg-emerald-50/50"
           >
             <Plus className="h-3.5 w-3.5" /> Tambah pertemuan
@@ -497,7 +531,7 @@ export function AdminCurriculumPage() {
     <div className="space-y-5">
       {(chaptersQuery.query.isFetching || lessonsQuery.query.isFetching) && <DataLoading compact label="Memperbarui kurikulum…" />}
       {selectedLessonId && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">
-        <p>{selectedLessonExists ? 'Pertemuan dari dashboard ditandai.' : 'Pertemuan yang dipilih tidak ditemukan di kurikulum ini.'}</p>
+        <p>{selectedLessonExists ? 'Pertemuan yang dipilih sudah ditandai.' : 'Pertemuan yang dipilih tidak ditemukan di kurikulum ini.'}</p>
         <button type="button" className="min-h-11 font-semibold underline" onClick={() => {
           const next = new URLSearchParams(params);
           next.delete('lesson');
@@ -514,29 +548,32 @@ export function AdminCurriculumPage() {
           placeholder="Judul pertemuan…"
         />
       </label>
-      <section className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
+      {needle && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <p role="status">{matchCount ? matchCount + ' pertemuan cocok.' : 'Tidak ada pertemuan yang cocok.'} Hapus pencarian untuk mengatur urutan.</p>
+        <button className="portal-button" onClick={() => setSearch('')}>Hapus pencarian</button>
+      </div>}
+      <section className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900">
             <BookOpenCheck className="h-5 w-5 text-emerald-600" /> Pertemuan,
             materi, dan kuis
           </h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-            Buka kartu pertemuan untuk melihat pratinjau. Tambahkan materi dan
-            kuis langsung dari tombol terpisah di setiap kartu.
+            Pilih judul untuk melihat materi. Urutan berlaku untuk seluruh program, termasuk pertemuan di dalam modul.
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <button
             type="button"
-            onClick={() => setModuleForm({ title: "" })}
+            disabled={moduleLocked} onClick={() => setModuleForm({ title: "" })}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 text-sm font-bold text-slate-800 hover:bg-slate-200"
           >
             <Plus className="h-4 w-4" /> Tambah modul
           </button>
           <button
             type="button"
-            onClick={() => setLessonEditor({ lessonId: null })}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-slate-900 hover:bg-emerald-500"
+            disabled={canWriteContent === false} onClick={() => setLessonEditor({ lessonId: null })}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white hover:bg-emerald-900"
           >
             <Plus className="h-4 w-4" /> Tambah pertemuan
           </button>
@@ -558,7 +595,7 @@ export function AdminCurriculumPage() {
           </button>
         </div>
       )}
-      {ungroupedLessons.length > 0 && (
+      {ungroupedLessons.some(matches) && (
         <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="mb-4">
             <h3 className="text-base font-bold text-slate-900">
@@ -576,6 +613,7 @@ export function AdminCurriculumPage() {
           const chapterLessons = lessons.filter(
             (lesson) => lesson.chapterId === chapter.id,
           );
+          if (needle && !chapterLessons.some(matches)) return null;
           return (
             <section
               key={chapter.id}
@@ -604,7 +642,7 @@ export function AdminCurriculumPage() {
                     onClick={() =>
                       setModuleForm({ id: chapter.id, title: chapter.title })
                     }
-                    aria-label={`Edit modul ${chapter.title}`}
+                    disabled={moduleLocked} aria-label={`Edit modul ${chapter.title}`}
                     className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900"
                   >
                     <Edit3 className="h-4 w-4" />
@@ -612,7 +650,7 @@ export function AdminCurriculumPage() {
                   <button
                     type="button"
                     onClick={() => removeModule(chapter)}
-                    aria-label={`Hapus modul ${chapter.title}`}
+                    disabled={canPublishContent === false} aria-label={`Hapus modul ${chapter.title}`}
                     className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-400 hover:bg-rose-50/50"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -623,7 +661,7 @@ export function AdminCurriculumPage() {
                 {lessonList(chapterLessons, chapter.id)}
                 <button
                   type="button"
-                  onClick={() =>
+                  disabled={canWriteContent === false} onClick={() =>
                     setLessonEditor({ lessonId: null, chapterId: chapter.id })
                   }
                   className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-200 text-sm font-bold text-emerald-700 hover:border-emerald-700 hover:bg-emerald-50/30"
@@ -635,7 +673,7 @@ export function AdminCurriculumPage() {
           );
         })}
       </div>
-      {chapters.length === 0 && ungroupedLessons.length === 0 && (
+      {!needle && chapters.length === 0 && ungroupedLessons.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white px-5 py-12 text-center">
           <h3 className="text-base font-bold text-slate-900">
             Program belum memiliki pertemuan
@@ -646,8 +684,8 @@ export function AdminCurriculumPage() {
           </p>
           <button
             type="button"
-            onClick={() => setLessonEditor({ lessonId: null })}
-            className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-slate-900 hover:bg-emerald-500"
+            disabled={canWriteContent === false} onClick={() => setLessonEditor({ lessonId: null })}
+            className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white hover:bg-emerald-900"
           >
             <Plus className="h-4 w-4" /> Buat pertemuan pertama
           </button>
@@ -661,7 +699,7 @@ export function AdminCurriculumPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="module-form-title"
-            className="w-full rounded-t-2xl border border-slate-200 bg-white p-5 sm:max-w-md sm:rounded-2xl sm:p-6"
+            className="max-h-[94dvh] w-full overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 sm:max-w-md sm:rounded-2xl sm:p-6"
           >
             <h2 id="module-form-title" className="text-lg font-bold">
               {moduleForm.id ? "Edit modul" : "Tambah modul"}
@@ -674,7 +712,7 @@ export function AdminCurriculumPage() {
             <label className="mt-4 block text-sm font-semibold">
               Nama modul *
               <input
-                autoFocus
+                disabled={isSavingModule}
                 maxLength={180}
                 required
                 value={moduleForm.title}

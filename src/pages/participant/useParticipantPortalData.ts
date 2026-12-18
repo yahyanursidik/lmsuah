@@ -66,6 +66,7 @@ export function useParticipantPortalData({ includeLessons = true, includeAgenda 
   });
   const lessonsQuery = useList<PortalLesson>({
     resource: 'lessons',
+    meta: { audience: 'public' },
     filters: [{ field: 'status', operator: 'eq', value: 'published' }],
     sorters: [{ field: 'sequence', order: 'asc' }],
     pagination: { mode: 'off' },
@@ -83,6 +84,9 @@ export function useParticipantPortalData({ includeLessons = true, includeAgenda 
     pagination: { mode: 'off' },
     queryOptions: { ...portalQueryOptions, enabled: includeAgenda },
   });
+  const programs = (programsQuery.result.data || []).filter(item => item.status === 'published');
+  const published = new Set(programs.map(program => program.id));
+  const lessons = (lessonsQuery.result.data || []).filter(item => item.status === 'published' && item.programId && published.has(item.programId));
   const venues = venuesQuery.result.data || [];
   const venueById = new Map(venues.map(venue => [venue.id, venue.name]));
   const schedules = (schedulesQuery.result.data || []).map(schedule => ({
@@ -91,8 +95,8 @@ export function useParticipantPortalData({ includeLessons = true, includeAgenda 
   }));
   const queries = [programsQuery, ...(includeLessons ? [lessonsQuery] : []), ...(includeAgenda ? [schedulesQuery, venuesQuery] : [])];
   return {
-    programs: programsQuery.result.data || [],
-    lessons: includeLessons ? lessonsQuery.result.data || [] : [],
+    programs,
+    lessons: includeLessons ? lessons : [],
     schedules: includeAgenda ? schedules : [],
     venues: includeAgenda ? venues : [],
     isLoading: queries.some(item => item.query.isLoading),

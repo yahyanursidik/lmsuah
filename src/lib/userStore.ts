@@ -1,3 +1,4 @@
+import { programProgress } from './learning-progress';
 import { EnrollmentItem, LessonProgressItem, UserNoteItem, BookmarkItem } from '../types';
 
 const ENROLLMENTS_KEY = 'uah_lms_enrollments';
@@ -36,11 +37,11 @@ function getItem<T>(key: string, defaultVal: T): T {
   }
 }
 
-function setItem<T>(key: string, val: T): void {
+function setItem<T>(key: string, val: T, required = false): void {
   try {
     localStorage.setItem(key, JSON.stringify(val));
   } catch {
-    if (key === USER_NOTES_KEY || key === BOOKMARKS_KEY) {
+    if (required || key === USER_NOTES_KEY || key === BOOKMARKS_KEY) {
       throw new Error('Gagal menyimpan perubahan. Periksa izin dan ruang penyimpanan browser.');
     }
   }
@@ -50,23 +51,7 @@ function setItem<T>(key: string, val: T): void {
 // 1. ENROLLMENTS (Ikuti Kajian)
 // ----------------------------------------------------
 function allEnrollments() {
-  return getItem<EnrollmentItem[]>(ENROLLMENTS_KEY, [
-    // Pre-enrolled demo data for demo participant
-    {
-      id: 'enr-1',
-      userId: 'demo-peserta-1',
-      programId: 'syarah-kitab-at-tauhid-sample',
-      status: 'active',
-      enrolledAt: new Date(Date.now() - 7 * 86400000).toISOString(),
-    },
-    {
-      id: 'enr-2',
-      userId: 'demo-peserta-1',
-      programId: 'kitab-tauhid',
-      status: 'active',
-      enrolledAt: new Date(Date.now() - 3 * 86400000).toISOString(),
-    },
-  ]);
+  return getItem<EnrollmentItem[]>(ENROLLMENTS_KEY, []);
 }
 
 export function getUserEnrollments(userId: string): EnrollmentItem[] {
@@ -76,7 +61,7 @@ export function getUserEnrollments(userId: string): EnrollmentItem[] {
 export function isEnrolled(userId: string, programId: string): boolean {
   if (!userId || !programId) return false;
   const enrollments = getUserEnrollments(userId);
-  return enrollments.some((e) => e.programId === programId && e.status === 'active');
+  return enrollments.some((e) => e.programId === programId && e.status !== 'dropped');
 }
 
 export function toggleEnrollment(userId: string, programId: string): boolean {
@@ -87,7 +72,7 @@ export function toggleEnrollment(userId: string, programId: string): boolean {
   if (index >= 0) {
     // Unenroll / drop
     all.splice(index, 1);
-    setItem(ENROLLMENTS_KEY, all);
+    setItem(ENROLLMENTS_KEY, all, true);
     return false;
   } else {
     // Enroll
@@ -99,7 +84,7 @@ export function toggleEnrollment(userId: string, programId: string): boolean {
       enrolledAt: new Date().toISOString(),
     };
     all.push(newEnr);
-    setItem(ENROLLMENTS_KEY, all);
+    setItem(ENROLLMENTS_KEY, all, true);
     return true;
   }
 }
@@ -108,18 +93,7 @@ export function toggleEnrollment(userId: string, programId: string): boolean {
 // 2. LESSON PROGRESS (Progres Pertemuan)
 // ----------------------------------------------------
 function allProgress() {
-  return getItem<LessonProgressItem[]>(LESSON_PROGRESS_KEY, [
-    // Initial demo progress
-    {
-      id: 'prog-1',
-      userId: 'demo-peserta-1',
-      lessonId: 'les-lum-1',
-      lastPositionSeconds: 450,
-      isCompleted: true,
-      completedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
-      updatedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
-    },
-  ]);
+  return getItem<LessonProgressItem[]>(LESSON_PROGRESS_KEY, []);
 }
 
 export function getUserLessonProgress(userId: string): LessonProgressItem[] {
@@ -158,7 +132,7 @@ export function saveLastPosition(userId: string, lessonId: string, seconds: numb
       updatedAt: new Date().toISOString(),
     });
   }
-  setItem(LESSON_PROGRESS_KEY, all);
+  setItem(LESSON_PROGRESS_KEY, all, true);
 }
 
 export function toggleLessonCompletion(userId: string, lessonId: string): boolean {
@@ -190,7 +164,7 @@ export function toggleLessonCompletion(userId: string, lessonId: string): boolea
       updatedAt: new Date().toISOString(),
     });
   }
-  setItem(LESSON_PROGRESS_KEY, all);
+  setItem(LESSON_PROGRESS_KEY, all, true);
   return newState;
 }
 
@@ -202,14 +176,7 @@ export function getProgramProgress(
     return { completedCount: 0, totalCount: 0, percentage: 0 };
   }
 
-  const userProg = getUserLessonProgress(userId);
-  const completedCount = programLessons.filter((les) =>
-    userProg.some((p) => p.lessonId === les.id && p.isCompleted)
-  ).length;
-
-  const totalCount = programLessons.length;
-  const percentage = Math.round((completedCount / totalCount) * 100);
-
+  const { completedCount, totalCount, percentage } = programProgress(programLessons, getUserLessonProgress(userId));
   return { completedCount, totalCount, percentage };
 }
 
@@ -217,17 +184,7 @@ export function getProgramProgress(
 // 3. USER NOTES (Catatan Privat Peserta)
 // ----------------------------------------------------
 function allNotes() {
-  return getItem<UserNoteItem[]>(USER_NOTES_KEY, [
-    {
-      id: 'note-1',
-      userId: 'demo-peserta-1',
-      lessonId: 'les-lum-1',
-      timestampSeconds: 180,
-      content: 'Penjelasan mengenai pentingnya memahami asma wa sifat Allah tanpa ta\'thil dan tamtsil.',
-      createdAt: new Date(Date.now() - 86400000).toISOString(),
-      updatedAt: new Date(Date.now() - 86400000).toISOString(),
-    },
-  ]);
+  return getItem<UserNoteItem[]>(USER_NOTES_KEY, []);
 }
 
 export function getUserNotes(userId: string, lessonId?: string): UserNoteItem[] {
@@ -280,15 +237,7 @@ export function deleteNote(userId: string, noteId: string): void {
 // 4. BOOKMARKS (Markah Buku Privat)
 // ----------------------------------------------------
 function allBookmarks() {
-  return getItem<BookmarkItem[]>(BOOKMARKS_KEY, [
-    {
-      id: 'bm-1',
-      userId: 'demo-peserta-1',
-      resourceType: 'program',
-      resourceId: 'prog-aqidah-lum-at',
-      createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
-    },
-  ]);
+  return getItem<BookmarkItem[]>(BOOKMARKS_KEY, []);
 }
 
 export function getUserBookmarks(userId: string, resourceType?: 'program' | 'lesson'): BookmarkItem[] {
@@ -477,4 +426,3 @@ export function updateParticipantProfile(
   setItem(REGISTERED_USERS_KEY, all);
   return true;
 }
-

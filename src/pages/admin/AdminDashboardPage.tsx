@@ -1,4 +1,5 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Task Queue Workbench · design-system: design.md · designed-as-app */
+import { hiddenAdminLinks, useAdminAccess } from './components/admin-access';
 import { useList } from '@refinedev/core';
 import { ArrowRight, BookOpen, CalendarDays, Library, MapPin, Megaphone, RefreshCw, Settings, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -9,6 +10,7 @@ const countFormat = new Intl.NumberFormat('id-ID');
 const dateFormat = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 const operations = [
   { label: 'Kelola program', href: '/admin/programs', icon: BookOpen },
+  { label: 'Draf pertemuan', href: '/admin/lessons?status=draft', icon: Library },
   { label: 'Peserta & pengguna', href: '/admin/users', icon: UsersRound },
   { label: 'Atur jadwal', href: '/admin/schedules', icon: CalendarDays },
   { label: 'Lokasi majelis', href: '/admin/venues', icon: MapPin },
@@ -44,6 +46,7 @@ function DraftQueue({ title, list, linkFor, empty }: {
 }
 
 export function AdminDashboardPage() {
+  const hidden = hiddenAdminLinks(useAdminAccess());
   const programs = useDashboardList('programs');
   const lessons = useDashboardList('lessons');
   const venues = useDashboardList('venues', 'active');
@@ -86,7 +89,7 @@ export function AdminDashboardPage() {
       </section>
       <section className="dash-panel" aria-labelledby="admin-tools">
         <div className="dash-panel-head"><h2 id="admin-tools">Area kerja</h2></div>
-        <ul className="dash-list">{operations.map(({ label, href, icon: Icon }) => <li key={href}>
+        <ul className="dash-list">{operations.filter(item => !hidden.includes(item.href)).map(({ label, href, icon: Icon }) => <li key={href}>
           <Link to={href} className="dash-row"><Icon size={18} aria-hidden="true" /><span><strong>{label}</strong></span><ArrowRight size={16} aria-hidden="true" /></Link>
         </li>)}</ul>
       </section>

@@ -1,3 +1,4 @@
+import { managementRole, primaryRole } from '../lib/management-role';
 import type { AuthProvider } from '@refinedev/core';
 import { authClient, signIn, signOut } from '../lib/auth-client';
 import { startGoogleLogin } from '../lib/google-auth';
@@ -172,7 +173,7 @@ export const authProvider: AuthProvider = {
         try {
           {
             const data = await loadAuthMe();
-            if (hasAdminRole(data.roles)) {
+            if (managementRole(data.roles)) {
               return {
                 success: true,
                 redirectTo: '/admin',
@@ -208,15 +209,19 @@ export const authProvider: AuthProvider = {
   },
 
   logout: async () => {
+    const demo = getStoredDemo();
+    if (!demo) {
+      try {
+        const result = await signOut();
+        if (result?.error) return { success: false };
+      } catch {
+        return { success: false };
+      }
+    }
     accountRequest = undefined;
     await clearPortalQueryCache();
     clearRevisionDraftCache();
     removeStoredDemo();
-    try {
-      await signOut();
-    } catch {
-      // Ignore
-    }
     return {
       success: true,
       redirectTo: '/login',
@@ -260,13 +265,7 @@ export const authProvider: AuthProvider = {
     
     // A network failure is not evidence that an administrator is a participant.
     const data = await loadAuthMe();
-    if (data.roles && data.roles.length > 0) {
-      if (data.roles.includes('super_administrator')) return 'super_administrator';
-      if (data.roles.includes('administrator')) return 'administrator';
-      return data.roles[0];
-    }
-
-    return 'participant';
+    return primaryRole(data.roles);
   },
 
   getIdentity: async () => {
@@ -290,18 +289,12 @@ export const authProvider: AuthProvider = {
       {
         const data = await loadAuthMe();
         if (data.user) {
-          let role = 'participant';
-          if (data.roles && data.roles.length > 0) {
-            if (data.roles.includes('super_administrator')) role = 'super_administrator';
-            else if (data.roles.includes('administrator')) role = 'administrator';
-            else role = data.roles[0] || 'participant';
-          }
           return {
             id: data.user.authUserId || data.user.id,
             name: data.user.name,
             email: data.user.email,
             avatar: data.user.avatarUrl,
-            role: role,
+            role: primaryRole(data.roles),
           };
         }
       }

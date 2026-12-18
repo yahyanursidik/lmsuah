@@ -1,203 +1,111 @@
+import { useAdminAccess } from './components/admin-access';
 import { useState } from 'react';
-import { useList, useDelete } from '@refinedev/core';
-import { Plus, Edit2, Trash2, Search } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useList, useDelete, useOne } from '@refinedev/core';
+import { Plus, Pencil, Trash2, BookOpen, GitPullRequest } from 'lucide-react';
 import { AdminLessonForm } from './AdminLessonForm';
-import { ErrorAlert } from '@/components/public/UIStates';
-import { getErrorMessage } from '../../lib/error-message';
+import { DashboardState } from '@/components/ui/DashboardState';
+import { getErrorMessage } from '@/lib/error-message';
+import { DirectoryPager, pageSize } from './components/DirectoryPager';
+import './admin-users.css';
 
 interface Lesson {
   id: string;
   title: string;
   slug: string;
-  programId?: string;
-  chapterId?: string;
+  programId: string;
   sequence: number;
-  date?: string;
-  description?: string;
   status: 'draft' | 'published';
+  materialCount?: number;
+  hasQuiz?: boolean;
 }
 
 export function AdminLessonsPage() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState('');
-
-  const { query: listQuery, result: listResult } = useList<Lesson>({
-    resource: 'lessons',
-    pagination: { mode: 'off' },
-    sorters: [{ field: 'sequence', order: 'asc' }],
-  });
-  const refetch = listQuery?.refetch;
-
-  const { mutate: deleteLesson, mutation: deleteMutation } = useDelete();
-
-  const lessons = (listResult?.data || []).filter(item => item.title.toLowerCase().includes(searchTerm.trim().toLowerCase()));
-  const isLoading = listQuery?.isLoading ?? false;
-
-  const handleDelete = (id: string) => {
-    if (deleteMutation.isPending) return;
-    setDeleteError('');
-    if (window.confirm('Hapus pertemuan beserta video dan penanda waktu terkait?')) {
-      deleteLesson({ resource: 'lessons', id }, { onSuccess: () => refetch(), onError: error => setDeleteError(getErrorMessage(error, 'Pertemuan gagal dihapus.')) });
-    }
+  const { canWriteContent, canPublishContent } = useAdminAccess();
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') || '';
+  const programId = params.get('programId') || '';
+  const status = params.get('status') || '';
+  const update = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (key !== 'page') next.delete('page');
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true, preventScrollReset: true });
   };
-
-  const handleEdit = (id: string) => {
-    setEditingId(id);
-    setIsFormOpen(true);
+  const [editing, setEditing] = useState<Lesson | 'create' | null>(null);
+  const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
+  const lessons = useList<Lesson>({ resource: 'lessons', pagination: { mode: 'off' }, sorters: [{ field: 'sequence', order: 'asc' }] });
+  const programs = useList<{ id: string; title: string }>({ resource: 'programs', pagination: { mode: 'off' } });
+  const capabilities = useOne<{ programRevisions: boolean }>({ resource: 'program-capabilities', id: 'general' });
+  const revisions = capabilities.result?.programRevisions;
+  const { mutate: remove, mutation } = useDelete();
+  const queries = [lessons.query, programs.query, capabilities.query];
+  const retry = () => queries.forEach(query => { void query.refetch(); });
+  const programTitles = new Map(programs.result.data.map(item => [item.id, item.title]));
+  const all = lessons.result.data;
+  const filtered = all.filter(item => (!programId || item.programId === programId) && (!status || item.status === status) &&
+    [item.title, item.slug, programTitles.get(item.programId)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const current = Math.min(Math.max(1, Math.floor(Number(params.get('page'))) || 1), Math.max(1, Math.ceil(filtered.length / pageSize)));
+  const handleDelete = (item: Lesson) => {
+    if (mutation.isPending || !window.confirm('Hapus pertemuan “' + item.title + '” beserta materi dan penanda waktunya?')) return;
+    setFeedback(undefined);
+    remove({ resource: 'lessons', id: item.id }, {
+      onSuccess: () => { setFeedback({ message: 'Pertemuan “' + item.title + '” dihapus.' }); void lessons.query.refetch(); },
+      onError: reason => setFeedback({ message: getErrorMessage(reason, 'Pertemuan gagal dihapus.'), error: true }),
+    });
   };
+  if (queries.some(query => query.isError)) return <DashboardState error="Pertemuan, program, atau alur penyuntingan belum dapat dimuat." onRetry={retry} busy={queries.some(query => query.isFetching)}/>;
+  if (queries.some(query => query.isLoading)) return <DashboardState loading="Memuat daftar pertemuan…"/>;
 
-  return (
-    <div className="program-workspace space-y-6">
-      {deleteError && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{deleteError}</p>}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <h1 className="text-2xl font-bold text-slate-900">Pengelolaan Materi (Lessons)</h1>
-        <button
-          onClick={() => {
-            setEditingId(null);
-            setIsFormOpen(true);
-          }}
-          className="flex items-center gap-2 px-4 py-2 bg-emerald-900 text-white rounded-lg hover:bg-emerald-800 transition-colors"
-        >
-          <Plus size={20} />
-          <span>Tambah Materi Baru</span>
-        </button>
-      </div>
-
-      {/* Search */}
-      <div className="bg-white p-4 rounded-xl border border-stone-200 flex gap-4">
-        <div className="flex-1 relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={20} />
-          <input
-            type="search"
-            aria-label="Cari judul materi"
-            placeholder="Cari judul materi"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-lg border border-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-900/20 focus:border-emerald-900"
-          />
-        </div>
-      </div>
-
-      {listQuery?.isError ? <ErrorAlert message="Daftar pertemuan belum dapat dimuat." onRetry={() => refetch()} /> :
-        !isLoading && searchTerm.trim() && !lessons.length ? <div className="text-center"><p role="status">Tidak ada judul yang cocok.</p>
-          <button className="portal-button mt-3" onClick={() => setSearchTerm('')}>Hapus pencarian</button></div> : <>
-      {/* Table Desktop */}
-      <div className="bg-white rounded-xl border border-stone-200 overflow-hidden hidden md:block">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-stone-600">
-            <thead className="bg-stone-50 text-stone-700 border-b border-stone-200">
-              <tr>
-                <th className="px-6 py-4 font-semibold">Urutan</th>
-                <th className="px-6 py-4 font-semibold">Judul Materi</th>
-                <th className="px-6 py-4 font-semibold">Slug</th>
-                <th className="px-6 py-4 font-semibold">Status</th>
-                <th className="px-6 py-4 font-semibold text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-200">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-stone-500">Memuat data...</td>
-                </tr>
-              ) : lessons.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-stone-500">Tidak ada data materi</td>
-                </tr>
-              ) : (
-                lessons.map((lesson) => (
-                  <tr key={lesson.id} className="hover:bg-stone-50 transition-colors">
-                    <td className="px-6 py-4 font-medium">{lesson.sequence}</td>
-                    <td className="px-6 py-4 font-bold text-slate-900">{lesson.title}</td>
-                    <td className="px-6 py-4">{lesson.slug}</td>
-                    <td className="px-6 py-4">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        lesson.status === 'published' ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-800'
-                      }`}>
-                        {lesson.status === 'published' ? 'Dipublikasi' : 'Draft'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={() => handleEdit(lesson.id)}
-                          aria-label={`Edit ${lesson.title}`}
-                          className="p-2 text-stone-400 hover:text-emerald-900 hover:bg-emerald-50 rounded-lg transition-colors"
-                          title="Edit"
-                        >
-                          <Edit2 size={18} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(lesson.id)}
-                          aria-label={`Hapus ${lesson.title}`}
-                          disabled={deleteMutation.isPending}
-                          className="p-2 text-stone-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Hapus"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Cards Mobile */}
-      <div className="grid gap-4 md:hidden">
-        {isLoading ? (
-          <div className="p-8 text-center text-stone-500 bg-white rounded-xl border border-stone-200">Memuat data...</div>
-        ) : lessons.length === 0 ? (
-          <div className="p-8 text-center text-stone-500 bg-white rounded-xl border border-stone-200">Tidak ada data materi</div>
-        ) : (
-          lessons.map((lesson) => (
-            <div key={lesson.id} className="bg-white p-4 rounded-xl border border-stone-200 space-y-3">
-              <div className="flex justify-between items-start gap-2">
-                <h2 className="font-bold text-slate-900">{lesson.sequence}. {lesson.title}</h2>
-                <span className={`inline-flex shrink-0 items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                  lesson.status === 'published' ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-800'
-                }`}>
-                  {lesson.status === 'published' ? 'Dipublikasi' : 'Draft'}
-                </span>
-              </div>
-              <div className="text-sm text-stone-500 truncate">{lesson.slug}</div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
-                <button
-                  onClick={() => handleEdit(lesson.id)}
-                  className="px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 rounded-lg hover:bg-emerald-100"
-                >
-                  Edit
-                </button>
-                <button
-                  onClick={() => handleDelete(lesson.id)}
-                  aria-label={`Hapus ${lesson.title}`}
-                  disabled={deleteMutation.isPending}
-                  className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 rounded-lg hover:bg-red-100"
-                >
-                  Hapus
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-
-      </>}
-      {/* Modal Form */}
-      {isFormOpen && (
-        <AdminLessonForm 
-          lessonId={editingId} 
-          onClose={() => {
-            setIsFormOpen(false);
-            setEditingId(null);
-            refetch();
-          }} 
-        />
-      )}
+  return <div className="program-workspace space-y-5">
+    <header className="flex flex-wrap items-center justify-between gap-4">
+      <div><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Daftar pertemuan</h1>
+        <p className="mt-2 text-sm text-slate-600">{revisions ? 'Ubah isi pertemuan melalui revisi pada program terkait.' :
+          'Pilih pertemuan untuk mengatur materi, transkrip, dan kuis.'}</p></div>
+      {revisions || canWriteContent === false || !programs.result.data.length ?
+        <Link className="portal-button" to={revisions && programId ? '/admin/programs/' + programId + '/revisions' : '/admin/programs'}>Kelola program</Link> :
+        <button className="portal-button portal-button--primary" onClick={() => setEditing('create')}><Plus size={18}/>Tambah pertemuan</button>}
+    </header>
+    {feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-rose-800' : 'text-emerald-800'}>{feedback.message}</p>}
+    <div className="directory-filters">
+      <label className="flex-1">Cari pertemuan<input type="search" placeholder="Judul atau program" value={search} onChange={e => update('q', e.target.value)}/></label>
+      <label className="flex-1">Program<select value={programId} onChange={e => update('programId', e.target.value)}>
+        <option value="">Semua program</option>
+        {programs.result.data.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select></label>
+      <label>Status<select value={status} onChange={e => update('status', e.target.value)}>
+        <option value="">Semua status</option><option value="published">Terbit</option><option value="draft">Draf</option>
+      </select></label>
+      {(search || status || programId) && <button className="portal-button" onClick={() => setParams({}, { replace: true })}>Hapus filter</button>}
     </div>
-  );
+    <section tabIndex={-1} className="admin-user-directory">
+      <p role="status" className="p-4 font-semibold">{filtered.length} dari {all.length} pertemuan</p>
+      {!filtered.length && <DashboardState empty={all.length ? 'Tidak ada pertemuan yang cocok dengan filter.' : 'Belum ada pertemuan.'}/>}
+      {filtered.slice((current - 1) * pageSize, current * pageSize).map(item => {
+        const path = '/admin/programs/' + item.programId + (revisions ? '/revisions' : '/curriculum?lesson=' + item.id);
+        return <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4">
+          <div className="min-w-0 flex-1 basis-60 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <span className="directory-tag" data-status={item.status === 'published' ? 'active' : 'admin'}>{item.status === 'published' ? 'Terbit' : 'Draf'}</span>
+              {programTitles.get(item.programId)} · Pertemuan {item.sequence}
+            </div>
+            <Link to={path} className="inline-flex min-h-11 items-center text-base font-bold text-emerald-900 hover:underline">{item.title}</Link>
+            <p className="text-slate-600">{item.materialCount || 0} materi · {item.hasQuiz ? 'Ada kuis' : 'Belum ada kuis'}</p>
+          </div>
+          <div className="directory-actions">
+            <Link className="portal-button" to={path}>{revisions ? <><GitPullRequest/>Buka revisi</> : <><BookOpen/>Materi & kuis</>}</Link>
+            {!revisions && canWriteContent !== false && <>
+              <button aria-label={'Edit ' + item.title} disabled={canPublishContent === false && item.status !== 'draft'} onClick={() => setEditing(item)}><Pencil/>Edit</button>
+              <button aria-label={'Hapus ' + item.title} title="Hapus pertemuan" disabled={mutation.isPending || canPublishContent === false} onClick={() => handleDelete(item)}><Trash2 className="text-rose-800"/></button>
+            </>}
+          </div>
+        </article>;
+      })}
+      <DirectoryPager page={current} total={filtered.length} label="pertemuan" onChange={page => update('page', String(page))}/>
+    </section>
+    {editing && !revisions && <AdminLessonForm lessonId={editing === 'create' ? null : editing.id}
+      initialProgramId={programId} onClose={() => setEditing(null)}
+      onSuccess={() => { setFeedback({ message: 'Pertemuan berhasil disimpan.' }); void lessons.query.refetch(); }}/>}
+  </div>;
 }

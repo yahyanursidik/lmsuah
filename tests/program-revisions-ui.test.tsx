@@ -41,6 +41,15 @@ describe('Review and revision workspace', () => {
     expect(screen.queryByRole('button', { name: 'Buat draft revisi' })).toBeNull();
     expect(fixture.fetch).not.toHaveBeenCalled();
   });
+  it('menghentikan indikator pemuatan jika versi milik program lain', () => {
+    render(<MemoryRouter initialEntries={['/admin/programs/program-2/revisions?revision=revision-1']}>
+      <Routes><Route path="/admin/programs/:id/revisions" element={<AdminProgramRevisionsPage />} /></Routes>
+    </MemoryRouter>);
+    expect(screen.getByRole('alert').textContent).toContain('tidak ditemukan');
+    expect(screen.queryByText('Memuat snapshot revisi…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Kembali ke riwayat revisi' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   it('preserves dirty content during background refresh and shows a safe conflict', async () => {
     const view = render(show());
     const input = await screen.findByRole('textbox', { name: 'Judul program *' });

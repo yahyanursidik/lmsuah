@@ -1,3 +1,4 @@
+import { useAdminAccess } from './components/admin-access';
 /* Hallmark · genre: modern-minimal · macrostructure: Reference workbench · design-system: design.md · designed-as-app */
 import { useState } from "react";
 import { useCreate, useList, usePermissions, useUpdate } from "@refinedev/core";
@@ -48,14 +49,17 @@ const control =
 const button =
   "inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50";
 const statuses: Record<string, string> = {
-  draft: "Draft",
+  draft: "Draf",
   published: "Terbit",
   archived: "Arsip",
 };
 
 export function AdminProgramReferencesPage() {
+  const { canWriteContent, canPublishContent } = useAdminAccess();
   const { id: programId = "" } = useParams();
-  const revisionMode = useOutletContext<{ revisionMode: boolean } | undefined>()?.revisionMode;
+  const context = useOutletContext<{ revisionMode: boolean; programStatus?: string } | undefined>();
+  const revisionMode = context?.revisionMode;
+  const locked = canWriteContent === false || revisionMode || (canPublishContent === false && context?.programStatus !== 'draft');
   const seriesQuery = useList<Series>({
     resource: "series",
     filters: [{ field: "programId", operator: "eq", value: programId }],
@@ -84,6 +88,8 @@ export function AdminProgramReferencesPage() {
     error: boolean;
     message: string;
   } | null>(null);
+  const visibleBooks = booksQuery.result.data.filter(book =>
+    [book.title, book.author].join(' ').toLocaleLowerCase('id-ID').includes(search.trim().toLocaleLowerCase('id-ID')));
   const pending = createMutation.isPending || updateMutation.isPending;
   const { ref: dialogRef, close: closeDialog } = useDialog({
     open: !!form,
@@ -126,8 +132,9 @@ export function AdminProgramReferencesPage() {
     event.preventDefault();
     if (!form || pending) return;
     setFeedback(null);
+    if (!form.title.trim()) return setFeedback({ error: true, message: 'Judul wajib diisi.' });
     const values = {
-      title: form.title,
+      title: form.title.trim(),
       slug: form.slug,
       description: form.description,
       status: form.status,
@@ -183,10 +190,10 @@ export function AdminProgramReferencesPage() {
           lain. Modul/pertemuan tetap dikelola di Pertemuan & Materi.
         </p>
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={revisionMode} onClick={() => edit("series")}>
+          <button className={button} disabled={locked} onClick={() => edit("series")}>
             Tambah seri
           </button>
-          <button className={button} onClick={() => edit("book")}>
+          <button className={button} disabled={canWriteContent === false} onClick={() => edit("book")}>
             Tambah kitab
           </button>
         </div>
@@ -220,7 +227,7 @@ export function AdminProgramReferencesPage() {
                   </p>
                 )}
               </div>
-              <button className={button} disabled={revisionMode} onClick={() => edit("series", series)}>
+              <button className={button} disabled={locked || (!publisher && series.status !== 'draft')} onClick={() => edit("series", series)}>
                 Edit seri
               </button>
             </div>
@@ -237,7 +244,7 @@ export function AdminProgramReferencesPage() {
                       {statuses[book.status] || book.status}
                     </span>
                   </div>
-                  <button className={button} onClick={() => edit("book", book)}>
+                  <button className={button} disabled={canWriteContent === false || (!publisher && book.status !== 'draft')} onClick={() => edit("book", book)}>
                     Edit kitab
                   </button>
                 </li>
@@ -263,19 +270,17 @@ export function AdminProgramReferencesPage() {
           Cari kitab
           <input
             className={control}
+            type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Judul atau penulis…"
           />
         </label>
         <ul className="max-h-96 space-y-2 overflow-y-auto">
-          {booksQuery.result.data
-            .filter((book) =>
-              `${book.title} ${book.author || ""}`
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            )
-            .map((book) => (
+          {!visibleBooks.length && <li role="status" className="text-sm text-slate-600">
+            {search.trim() ? 'Tidak ada kitab yang cocok.' : 'Belum ada kitab. Tambahkan kitab untuk mengaitkannya ke seri.'}
+          </li>}
+          {visibleBooks.map((book) => (
               <li
                 key={book.id}
                 className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3"
@@ -289,7 +294,7 @@ export function AdminProgramReferencesPage() {
                     {statuses[book.status] || book.status}
                   </p>
                 </div>
-                <button className={button} onClick={() => edit("book", book)}>
+                <button className={button} disabled={canWriteContent === false || (!publisher && book.status !== 'draft')} onClick={() => edit("book", book)}>
                   Edit
                 </button>
               </li>
@@ -388,7 +393,7 @@ export function AdminProgramReferencesPage() {
                     }
                     className={control}
                   >
-                    <option value="draft">Draft</option>
+                    <option value="draft">Draf</option>
                     <option value="published">Terbit</option>
                     <option value="archived">Arsip</option>
                   </select>

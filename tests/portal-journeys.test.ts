@@ -76,8 +76,26 @@ describe('Data per akun dalam browser', () => {
     expect(getUserNotes('b')).toEqual([]);
   });
 
-  it('mempertahankan data demo lain saat koleksi ditulis pertama kali', () => {
+  it('memulai demo baru tanpa tautan dan progres dari katalog contoh yang sudah tidak tersedia', () => {
     const id = 'demo-peserta-1';
+    expect(getUserBookmarks(id)).toEqual([]);
+    expect(getUserNotes(id)).toEqual([]);
+    expect(isEnrolled(id, 'kitab-tauhid')).toBe(false);
+    expect(getSingleLessonProgress(id, 'les-lum-1')).toBeUndefined();
+  });
+
+  it('menampilkan kegagalan saat penyimpanan browser menolak perubahan demo', () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('Penuh'); } });
+    expect(() => toggleEnrollment('demo-peserta-1', 'kajian')).toThrow(/ruang penyimpanan/);
+    expect(() => toggleLessonCompletion('demo-peserta-1', 'pertemuan')).toThrow(/ruang penyimpanan/);
+  });
+
+  it('mempertahankan data demo lama saat peserta menulis data berikutnya', () => {
+    const id = 'demo-peserta-1';
+    toggleBookmark(id, 'program', 'prog-aqidah-lum-at');
+    toggleEnrollment(id, 'kitab-tauhid');
+    toggleEnrollment(id, 'syarah-kitab-at-tauhid-sample');
+    toggleLessonCompletion(id, 'les-lum-1');
     expect(toggleBookmark(id, 'lesson', 'les-lum-2')).toBe(true);
     expect(getUserBookmarks(id)).toHaveLength(2);
     expect(toggleEnrollment(id, 'kitab-tauhid')).toBe(false);

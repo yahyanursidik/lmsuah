@@ -69,8 +69,6 @@ export function App() {
           {
             name: 'announcements',
             list: '/admin/announcements',
-            create: '/admin/announcements/create',
-            edit: '/admin/announcements/edit/:id',
           },
           // resources lain bisa didefinisikan jika diperlukan
         ]}

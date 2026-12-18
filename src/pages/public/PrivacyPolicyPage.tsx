@@ -25,10 +25,12 @@ export function PrivacyPolicyPage() {
 
         <section className="space-y-2">
           <h2 className="text-base font-bold text-slate-900">2. Informasi yang Kami Kumpulkan</h2>
-          <p>Kami hanya mengumpulkan informasi dasar yang diperlukan untuk keperluan otentikasi dan pencatatan progres belajar, antara lain:</p>
+          <p>Kami menggunakan data berikut untuk mengelola akun dan menyimpan aktivitas belajar Anda.</p>
           <ul className="list-disc pl-5 space-y-1">
             <li>Nama lengkap dan alamat email (melalui registrasi langsung atau Google OAuth).</li>
             <li>Riwayat pencapaian materi, transkrip PDF yang diunduh, dan nilai kuis.</li>
+            <li>Catatan dan penanda baru tersimpan di akun agar dapat dibuka di perangkat lain. Koleksi lama di browser tidak diunggah otomatis.</li>
+            <li>Preferensi belajar dan salinan progres tersimpan di browser. Draf jawaban kuis tersimpan sementara di tab yang digunakan.</li>
             <li>Alamat IP dan data teknis terbatas saat persetujuan TOS dicatat (Consent Audit).</li>
           </ul>
         </section>

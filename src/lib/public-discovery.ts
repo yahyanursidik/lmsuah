@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useList } from '@refinedev/core';
 import { useSearchParams } from 'react-router-dom';
 import { isSafeStreamUrl } from '../../shared/schedule-stream';
@@ -68,7 +69,15 @@ export function directoryReturnPath(directory: string, state: unknown) {
 }
 
 export function useDiscoveryFilters() {
-  const [params, setParams] = useSearchParams();
+  const [route, setRoute] = useSearchParams();
+  // BrowserRouter transitions can lag behind the next keystroke. Keep controlled
+  // fields current until the route commits. Back/forward produces fresh params.
+  const [pending, setPending] = useState<{ from: URLSearchParams; next: URLSearchParams }>();
+  const params = pending?.from === route ? pending.next : route;
+  const setParams = (next: URLSearchParams, replace = false) => {
+    setPending({ from: route, next });
+    setRoute(next, { replace, preventScrollReset: true });
+  };
   function change(updates: Record<string, string | null>, replace = false) {
     const next = new URLSearchParams(params);
     if (!('page' in updates)) next.delete('page');
@@ -76,14 +85,14 @@ export function useDiscoveryFilters() {
       if (value) next.set(key, value);
       else next.delete(key);
     }
-    setParams(next, { replace, preventScrollReset: true });
+    setParams(next, replace);
   }
   return {
     params,
     change,
     search: (params.get('q') || '').slice(0, PUBLIC_SEARCH_LIMIT),
     setSearch: (value: string) => change({ q: value.slice(0, PUBLIC_SEARCH_LIMIT) }, true),
-    reset: () => setParams({}, { preventScrollReset: true }),
+    reset: () => setParams(new URLSearchParams()),
   };
 }
 

@@ -1,3 +1,4 @@
+import { confirmUnfollow, programProgress } from '@/lib/learning-progress';
 import { useCollectionChange } from '@/lib/useCollectionChange';
 import { accessPath } from '@/lib/access-path';
 import { useGetIdentity, useList, useOne } from '@refinedev/core';
@@ -10,7 +11,6 @@ import { AppImage } from '../../components/ui/AppImage';
 import { LearningSyncNotice } from '../../components/ui/LearningSyncNotice';
 import { agendaPath, detailPath, directoryReturnPath, discoveryPaths, discoveryQueryOptions, isAbuHaidar } from '../../lib/public-discovery';
 import { useLearningData } from '../../lib/useLearningData';
-import { isBookmarked, toggleBookmark } from '../../lib/userStore';
 import type { Program } from '../../mock/publicData';
 
 export function ProgramDetailPage() {
@@ -24,7 +24,7 @@ export function ProgramDetailPage() {
   const inPortal = catalog.startsWith('/belajar/');
   const back = directoryReturnPath(catalog, location.state);
   const lessonPrefix = inPortal ? '/belajar/lesson' : '/lesson';
-  const collection = useCollectionChange();
+  const collection = useCollectionChange(userId);
 
   const { query: programQuery, result: record } = useOne<Omit<Program, 'status' | 'lessons'> & { status: string; slug?: string }>({
     resource: 'programs',
@@ -36,20 +36,20 @@ export function ProgramDetailPage() {
   const { query: lessonsQuery, result: lessonResult } = useList<{
     id: string; title: string; sequence: number; date?: string; duration?: string; description?: string; status: string;
   }>({
-    resource: 'lessons',
+    resource: 'lessons', meta: { audience: 'public' },
     filters: program ? [{ field: 'programId', operator: 'eq', value: program.id }, { field: 'status', operator: 'eq', value: 'published' }] : [],
     sorters: [{ field: 'sequence', order: 'asc' }],
     pagination: { mode: 'off' },
-    queryOptions: { ...discoveryQueryOptions, enabled: !!program },
+    queryOptions: { ...discoveryQueryOptions, enabled: !!program, placeholderData: undefined },
   });
 
   const lessons = (lessonResult.data || []).filter(lesson => lesson.status === 'published');
   const completed = new Set(learning.progress.filter(lesson => lesson.isCompleted).map(lesson => lesson.lessonId));
-  const completedCount = lessons.filter(lesson => completed.has(lesson.id)).length;
-  const next = lessons.find(lesson => !completed.has(lesson.id));
+  const { completedCount, next } = programProgress(lessons, learning.progress);
   const resume = next || lessons[0];
-  const enrolled = !!program && learning.enrollments.some(entry => entry.programId === program.id && entry.status === 'active');
-  const saved = !!(program && isBookmarked(userId, 'program', program.id));
+  const status = learning.enrollments.find(entry => entry.programId === program?.id)?.status;
+  const enrolled = status === 'active' || status === 'completed';
+  const saved = !!(program && collection.bookmarked('program', program.id));
   const notFound = [403, 404].includes(programQuery.error?.statusCode || 0);
 
   function login() {
@@ -73,29 +73,29 @@ export function ProgramDetailPage() {
                 <DiscoveryHeader title={program.title} description={program.subtitle} />
                 <div className="discovery-agenda-tags">
                   <span className="discovery-tag">{programCategoryLabel(program.category)}</span>
-                  {enrolled && <span className="discovery-tag">Diikuti</span>}
+                  {enrolled && <span className="discovery-tag">{status === 'completed' ? 'Pendaftaran selesai' : 'Diikuti'}</span>}
                 </div>
                 {program.description && <p className="discovery-prose">{program.description}</p>}
                 <div className="discovery-actions">
                   {resume && <Link to={detailPath(lessonPrefix, resume.id)} className="discovery-action discovery-action--primary">
                     <PlayCircle size={17} aria-hidden="true" /> {next ? enrolled ? 'Lanjut belajar' : 'Mulai pertemuan' : 'Ulangi pertemuan'}
                   </Link>}
-                  <button type="button" disabled={learning.loading || learning.pending}
+                  <button type="button" disabled={learning.loading || learning.pending || !!learning.error}
                     className={'discovery-action' + (!resume && !enrolled ? ' discovery-action--primary' : '')}
-                    onClick={() => { if (!userId) login(); else void learning.follow(program.id); }}>
+                    onClick={() => { if (!userId) login(); else if (!enrolled || confirmUnfollow(program.title)) void learning.follow(program.id); }}>
                     {!enrolled && <Plus size={17} aria-hidden="true" />}
                     {learning.pending ? 'Menyimpan…' : learning.loading ? 'Memuat status…' : enrolled ? 'Berhenti mengikuti' : 'Ikuti kajian'}
                   </button>
-                  <button type="button" className="discovery-action" aria-pressed={saved}
+                  <button type="button" className="discovery-action" disabled={collection.blocked} aria-pressed={saved}
                     onClick={() => {
                       if (!userId) return login();
-                      collection.change(() => toggleBookmark(userId, 'program', program.id));
+                      void collection.setBookmark('program', program.id, !saved);
                     }}>
                     <Bookmark size={17} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} />
                     {saved ? 'Program tersimpan' : 'Simpan program'}
                   </button>
                 </div>
-                {collection.error && <p role="alert" className="mt-2 text-sm text-rose-800">{collection.error}</p>}
+                {collection.error && <p role="alert" className="mt-2 text-sm text-rose-800">{collection.error} <button className="min-h-11 underline" onClick={() => void collection.refresh()}>Muat ulang koleksi</button></p>}
                 {enrolled && lessons.length > 0 && <div className="discovery-section discovery-progress">
                   <label htmlFor="program-progress" className="discovery-count">{completedCount} dari {lessons.length} pertemuan selesai</label>
                   <progress id="program-progress" value={completedCount} max={lessons.length} />

@@ -9,16 +9,16 @@ export const portalNavigation: Record<Portal, PortalNavGroup[]> = {
   admin: [
     { label: 'Utama', items: [
       { label: 'Dashboard', href: '/admin', icon: Gauge },
-      { label: 'Program Kajian', href: '/admin/programs', icon: BookOpen, keywords: 'pertemuan materi kuis kurikulum' },
-      { label: 'Daftar Pertemuan', href: '/admin/lessons', icon: Library, keywords: 'arsip judul' },
+      { label: 'Program Kajian', href: '/admin/programs', icon: BookOpen, keywords: 'pertemuan materi kuis kurikulum modul revisi review seri kitab rujukan persiapan video pdf transkrip publikasi terbit' },
+      { label: 'Daftar Pertemuan', href: '/admin/lessons', icon: Library, keywords: 'arsip judul draf draft' },
     ] },
     { label: 'Penyelenggaraan', items: [
-      { label: 'Peserta & Pengguna', href: '/admin/users', icon: UsersRound, keywords: 'akun jamaah' },
-      { label: 'Lokasi Majelis', href: '/admin/venues', icon: MapPin, keywords: 'masjid alamat' },
-      { label: 'Jadwal & Agenda', href: '/admin/schedules', icon: CalendarDays },
+      { label: 'Peserta & Pengguna', href: '/admin/users', icon: UsersRound, keywords: 'akun jamaah peran akses password kata sandi impor csv pendaftaran profil' },
+      { label: 'Lokasi Majelis', href: '/admin/venues', icon: MapPin, keywords: 'masjid alamat peta maps kapasitas' },
+      { label: 'Jadwal & Agenda', href: '/admin/schedules', icon: CalendarDays, keywords: 'siaran langsung live streaming tanggal pemateri' },
       { label: 'Pengumuman', href: '/admin/announcements', icon: Megaphone },
     ] },
-    { label: 'Sistem', items: [{ label: 'Pengaturan Sistem', href: '/admin/settings', icon: Settings }] },
+    { label: 'Sistem', items: [{ label: 'Pengaturan Sistem', href: '/admin/settings', icon: Settings, keywords: 'pemeliharaan pendaftaran portal identitas zona waktu unduh pdf dukungan' }] },
   ],
   participant: [
     { label: 'Utama', items: [{ label: 'Ringkasan', href: '/dashboard', icon: Gauge }] },
@@ -26,19 +26,19 @@ export const portalNavigation: Record<Portal, PortalNavGroup[]> = {
       { label: 'Kajian Saya', href: '/belajar', icon: BookOpen, keywords: 'pertemuan materi kuis' },
       { label: 'Katalog Kajian', href: '/belajar/katalog', icon: Library, keywords: 'program tersedia' },
       { label: 'Progres Belajar', href: '/belajar/progres', icon: TrendingUp, keywords: 'kuis evaluasi hasil nilai percobaan' },
-      { label: 'Jadwal Kajian', href: '/belajar/jadwal', icon: CalendarDays },
+      { label: 'Jadwal Kajian', href: '/belajar/jadwal', icon: CalendarDays, keywords: 'agenda kalender siaran live perubahan' },
       { label: 'Lokasi Majelis', href: '/belajar/lokasi', icon: MapPin, keywords: 'masjid alamat' },
     ] },
     { label: 'Koleksi & akun', items: [
-      { label: 'Tersimpan & Catatan', href: '/tersimpan', icon: Bookmark },
-      { label: 'Profil & Preferensi', href: '/akun', icon: CircleUserRound },
+      { label: 'Tersimpan & Catatan', href: '/tersimpan', icon: Bookmark, keywords: 'bookmark penanda favorit memo' },
+      { label: 'Profil & Preferensi', href: '/akun', icon: CircleUserRound, keywords: 'nama email pengingat pengaturan profil' },
     ] },
   ],
 };
 
 export function filterPortalNavigation(portal: Portal, search: string) {
   const words = search.toLocaleLowerCase('id-ID').trim().split(/\s+/).filter(Boolean);
-  return portalNavigation[portal].map(group => ({ ...group, items: group.items.filter(item => words.every(word => `${item.label} ${item.keywords || ''} ${group.label}`.toLocaleLowerCase('id-ID').includes(word))) })).filter(group => group.items.length > 0);
+  return portalNavigation[portal].map(group => ({ ...group, items: group.items.filter(item => words.every(word => `${item.label} ${group.label}`.toLocaleLowerCase('id-ID').includes(word) || (item.keywords || '').split(' ').some(keyword => keyword.startsWith(word)))) })).filter(group => group.items.length > 0);
 }
 
 export function getPortalTrail(portal: Portal, pathname: string): PortalCrumb[] {

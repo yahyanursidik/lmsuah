@@ -1,9 +1,10 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4
  * Hallmark · genre: modern-minimal · macrostructure: Program workspace · design-system: design.md · designed-as-app
  */
-import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useAdminAccess } from './components/admin-access';
+import { Link, Outlet, useLocation, useParams } from 'react-router-dom';
 import { useOne } from '@refinedev/core';
-import { ArrowLeft, BookOpenCheck, GitPullRequest, LayoutDashboard, Users } from 'lucide-react';
+import { ArrowLeft, BookMarked, BookOpenCheck, ListChecks, GitPullRequest, LayoutDashboard, Users } from 'lucide-react';
 import { ErrorAlert } from '../../components/public/UIStates';
 import { DataLoading } from '../../components/ui/DataLoading';
 import { getErrorMessage } from '../../lib/error-message';
@@ -13,17 +14,17 @@ interface ProgramHeader { id: string; title: string; status: 'draft' | 'publishe
 export function AdminKajianLayout() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
-  const navigate = useNavigate();
   const { query, result: program } = useOne<ProgramHeader>({ resource: 'programs', id: id || '' });
-  const capabilities = useOne<{ programRevisions: boolean }>({ resource: 'program-capabilities', id: 'general' });
+  const capabilities = useOne<{ programRevisions: boolean; privatePdf: boolean }>({ resource: 'program-capabilities', id: 'general' });
+  const { canViewEnrollments } = useAdminAccess();
   const menuItems = [
     { label: 'Ringkasan', href: `/admin/programs/${id}`, icon: LayoutDashboard },
-    { label: 'Persiapan program', href: `/admin/programs/${id}/setup`, icon: BookOpenCheck },
-    { label: 'Seri & Kitab', href: `/admin/programs/${id}/references`, icon: BookOpenCheck },
+    { label: 'Persiapan program', href: `/admin/programs/${id}/setup`, icon: ListChecks },
+    { label: 'Seri & Kitab', href: `/admin/programs/${id}/references`, icon: BookMarked },
     { label: 'Pertemuan & Materi', href: `/admin/programs/${id}/curriculum`, icon: BookOpenCheck },
     { label: 'Review & Revisi', href: `/admin/programs/${id}/revisions`, icon: GitPullRequest },
     { label: 'Peserta', href: `/admin/programs/${id}/participants`, icon: Users },
-  ];
+  ].filter(item => canViewEnrollments !== false || !item.href.endsWith('/participants'));
 
   if (query.isLoading) return <DataLoading label="Memuat program kajian…" />;
   if (query.isError || !program) return <ErrorAlert message={getErrorMessage(query.error, 'Program tidak ditemukan atau tidak dapat dimuat.')} onRetry={() => query.refetch()} />;
@@ -31,14 +32,13 @@ export function AdminKajianLayout() {
   return (
     <div className="program-workspace mx-auto max-w-[90rem] space-y-6">
       <header className="flex min-w-0 items-start gap-3 border-b border-slate-200/80 pb-5">
-        <button 
-          type="button" 
-          onClick={() => navigate('/admin/programs')} 
+        <Link
+          to="/admin/programs"
           aria-label="Kembali ke daftar program" 
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-        </button>
+        </Link>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {program?.status && (
@@ -49,7 +49,7 @@ export function AdminKajianLayout() {
                   ? 'bg-amber-50 border-amber-200 text-amber-700'
                   : 'bg-slate-100 border-slate-200 text-slate-600'
               }`}>
-                {program.status === 'published' ? 'Terbit' : program.status}
+                {program.status === 'published' ? 'Terbit' : program.status === 'draft' ? 'Draf' : 'Diarsipkan'}
               </span>
             )}
           </div>
@@ -83,7 +83,7 @@ export function AdminKajianLayout() {
             })}
           </nav>
         </aside>
-        <div className="min-w-0">{capabilities.query.isLoading ? <DataLoading label="Memeriksa alur penyuntingan…" /> : capabilities.query.isError ? <ErrorAlert message="Alur penyuntingan belum dapat diperiksa. Coba lagi sebelum mengubah program." onRetry={() => capabilities.query.refetch()} /> : <Outlet context={{ revisionMode: capabilities.result?.programRevisions === true }} />}</div>
+        <div className="min-w-0">{capabilities.query.isLoading ? <DataLoading label="Memeriksa alur penyuntingan…" /> : capabilities.query.isError ? <ErrorAlert message="Alur penyuntingan belum dapat diperiksa. Coba lagi sebelum mengubah program." onRetry={() => capabilities.query.refetch()} /> : <Outlet context={{ programStatus: program.status, revisionMode: capabilities.result?.programRevisions === true, privatePdf: capabilities.result?.privatePdf === true }} />}</div>
       </div>
     </div>
   );

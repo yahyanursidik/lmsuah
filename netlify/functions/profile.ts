@@ -1,17 +1,18 @@
 import type { Config } from '@netlify/functions';
 import { createHandler } from './middleware/handler.js';
-import { requireAuth } from './middleware/auth.js';
+import { HttpError } from './utils/http-error.js';
+import { requireAuth, ForbiddenError } from './middleware/auth.js';
 import { db } from './utils/db.js';
-import { profiles } from './db/schema/index.js';
+import { profiles, user } from './db/schema/index.js';
 import { getUserPermissions } from './utils/permissions.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from './utils/validation.js';
 
 const profileUpdateSchema = z.object({
-  name: z.string().min(1).optional(),
-  avatarUrl: z.string().url().nullable().optional(),
-});
+  name: z.string().trim().min(2).max(150).optional(),
+  avatarUrl: z.string().url().max(2048).regex(/^https?:\/\//i).nullable().optional(),
+}).strict().refine(update => update.name !== undefined || update.avatarUrl !== undefined, 'Isi nama atau foto profil.');
 
 const profileHandler = async (request: Request) => {
   const session = await requireAuth(request);
@@ -34,18 +35,22 @@ const profileHandler = async (request: Request) => {
   }
 
   if (request.method === 'PUT') {
+    if (session.isDevelopmentDemo || session.roles.every(role => role === 'guest')) {
+      throw new ForbiddenError('Gunakan akun peserta untuk mengubah profil.');
+    }
     const body = await validateBody(request, profileUpdateSchema);
-
-    // Update profil milik user yang sedang login saja (mencegah IDOR)
-    const [updatedProfile] = await db
-      .update(profiles)
-      .set({
-        ...(body.name ? { name: body.name } : {}),
-        ...(body.avatarUrl !== undefined ? { avatarUrl: body.avatarUrl } : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(profiles.authUserId, session.userId))
-      .returning();
+    const [account] = await db.select({ name: user.name, email: user.email }).from(user)
+      .where(eq(user.id, session.userId)).limit(1);
+    if (!account) throw new HttpError(404, 'Akun tidak ditemukan.');
+    const now = new Date();
+    const [, [updatedProfile]] = await db.batch([
+      db.update(user).set({ name: body.name, image: body.avatarUrl, updatedAt: now }).where(eq(user.id, session.userId)),
+      db.insert(profiles).values({
+        authUserId: session.userId, email: account.email, name: body.name ?? account.name, avatarUrl: body.avatarUrl,
+      }).onConflictDoUpdate({
+        target: profiles.authUserId, set: { ...body, updatedAt: now },
+      }).returning(),
+    ]);
 
     return {
       message: 'Profil berhasil diperbarui',

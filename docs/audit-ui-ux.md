@@ -38,6 +38,8 @@ Pemeriksaan mencakup 44 tampilan. Beberapa halaman berbagi komponen. Tabel menge
 
 ### Peserta · 15 tampilan
 
+Lihat [audit lanjutan ruang pembelajar](audit-pembelajar.md) untuk hasil uji per tab, alur kuis, penyimpanan koleksi lintas perangkat, dan bukti visual terbaru.
+
 | Halaman | Kendala atau hal yang diperiksa | Perubahan dan hasil |
 | --- | --- | --- |
 | Ringkasan `/dashboard` | Preferensi pengingat belum menghasilkan tindakan yang terlihat. | Dasbor menampilkan pengingat jadwal dan progres sesuai pilihan, dengan tautan langsung ke tujuan. Tata letak diperiksa hingga 320 piksel. |
@@ -52,6 +54,8 @@ Pemeriksaan mencakup 44 tampilan. Beberapa halaman berbagi komponen. Tabel menge
 | Kuis `/belajar/kuis/:id` | Urutan judul, bahasa dan kondisi gagal memuat. | Hierarki judul dan teks tindakan diperbaiki. Ada aksi coba lagi untuk kuis yang tidak tersedia. |
 
 ### Admin · 14 tampilan
+
+Lihat juga [audit admin lanjutan](audit-admin.md) untuk rincian submenu, penanganan izin, impor peserta, persiapan, persetujuan versi dan bukti pengujian terbaru.
 
 | Halaman | Kendala atau hal yang diperiksa | Perubahan dan hasil |
 | --- | --- | --- |

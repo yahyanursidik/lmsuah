@@ -8,7 +8,7 @@ import { ProfilePage } from '../src/pages/participant/ProfilePage';
 import { SavedItemsPage } from '../src/pages/participant/SavedItemsPage';
 import { portalQueryClient } from '../src/lib/query-client';
 
-const logout = vi.fn();
+import { authProvider } from '../src/providers/authProvider';
 let storage: Record<string, string> = {};
 const memoryStorage = {
   getItem: (key: string) => storage[key] ?? null,
@@ -37,7 +37,6 @@ vi.mock('@refinedev/core', async () => {
     ...actual,
     useGetIdentity: vi.fn(() => ({ data: { id: 'participant-1', name: 'Ahmad Peserta', email: 'ahmad@example.test', role: 'participant' } })),
     usePermissions: vi.fn(() => ({ data: 'participant' })),
-    useLogout: vi.fn(() => ({ mutate: logout, isPending: false })),
     useList: vi.fn(({ resource }: { resource: string }) => ({
       result: { data: apiData[resource] || [], total: (apiData[resource] || []).length },
       query: { isLoading: false, isError: false, refetch: vi.fn().mockResolvedValue(undefined) },
@@ -51,7 +50,7 @@ function renderPortal(path: string, element: React.ReactNode) {
 
 describe('Participant portal experience', () => {
   beforeEach(() => {
-    memoryStorage.clear(); logout.mockClear(); portalQueryClient.clear();
+    memoryStorage.clear(); portalQueryClient.clear();
     apiData.enrollments = [];
     apiData.progress = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
@@ -65,6 +64,21 @@ describe('Participant portal experience', () => {
       const items = resource === 'enrollments' || resource === 'progress' ? apiData[resource] : [];
       return Response.json({ data: { items, total: items.length, limit: 100 } });
     }));
+  });
+
+  it('tetap di profil saat gagal keluar dan berpindah ke halaman masuk setelah berhasil', async () => {
+    const logout = vi.spyOn(authProvider, 'logout')
+      .mockResolvedValueOnce({ success: false }).mockResolvedValueOnce({ success: true, redirectTo: '/login' });
+    try {
+      render(<MemoryRouter initialEntries={['/akun']}><Routes>
+        <Route path="/akun" element={<ProfilePage />} /><Route path="/login" element={<h1>Masuk kembali</h1>} />
+      </Routes></MemoryRouter>);
+      fireEvent.click(screen.getByRole('button', { name: 'Keluar dari akun' }));
+      expect(await screen.findByText(/Gagal keluar/)).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Keluar dari akun' }));
+      expect(await screen.findByText('Masuk kembali')).toBeDefined();
+      expect(screen.queryByText('Ahmad Peserta')).toBeNull();
+    } finally { logout.mockRestore(); }
   });
 
   it('menyediakan menu dan submenu peserta dengan tujuan yang valid', async () => {
@@ -118,6 +132,30 @@ describe('Participant portal experience', () => {
     await waitFor(() => expect(screen.queryByText(/Menyinkronkan pendaftaran/i)).toBeNull());
     fireEvent.click(screen.getByRole('link', { name: 'Catatan belajar' }));
     expect(screen.getByRole('button', { name: /^Catatan \(/ }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('menjaga pendaftaran selesai tanpa mengarang progres dan dapat membatalkan berhenti mengikuti', async () => {
+    apiData.enrollments = [{ id: 'enrollment-1', userId: 'participant-1', status: 'completed', programId: 'program-1' }];
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    renderPortal('/belajar', <MyProgramsPage />);
+    expect(await screen.findByText('Pendaftaran selesai')).toBeDefined();
+    expect(screen.getByText(/0\/2 · 0%/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Berhenti mengikuti' }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(apiData.enrollments[0]).toMatchObject({ status: 'completed' });
+    fireEvent.click(screen.getByRole('button', { name: 'Tersedia' }));
+    expect(screen.queryByText('Program API Terbaru')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Selesai' }));
+    expect(screen.getByText('Program API Terbaru')).toBeDefined();
+  });
+
+  it('tidak menyarankan materi dari kajian yang sudah ditinggalkan', async () => {
+    apiData.enrollments = [{ id: 'enrollment-1', userId: 'participant-1', status: 'dropped', programId: 'program-1' }];
+    apiData.progress = [{ id: 'a', userId: 'participant-1', lessonId: 'lesson-1', isCompleted: false, lastPositionSeconds: 30, updatedAt: '2026-10-02T10:00:00Z' }];
+    renderPortal('/dashboard', <DashboardPage />);
+    expect(await screen.findByRole('link', { name: /Jelajahi katalog/ })).toBeDefined();
+    expect(screen.queryByRole('link', { name: /Lanjutkan belajar/ })).toBeNull();
   });
 
   it('kajian tersedia dapat diikuti melalui API dan profil menyimpan preferensi', async () => {

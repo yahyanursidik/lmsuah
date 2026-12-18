@@ -1,3 +1,4 @@
+import { useGetIdentity } from '@refinedev/core';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SEOHead } from '../../components/public/SEOHead';
@@ -7,7 +8,9 @@ import { getErrorMessage } from '../../lib/error-message';
 
 export function OnboardingPage() {
   const navigate = useNavigate();
-  const [name, setName] = useState('');
+  const { data: identity, refetch } = useGetIdentity<{ name?: string }>();
+  const [draft, setName] = useState<string>();
+  const name = draft ?? identity?.name ?? '';
   const [agreedTOS, setAgreedTOS] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export function OnboardingPage() {
       if (!(await readJsonResponse(consent, '/api/privacy/consent')).data?.consent) {
         throw new Error('Persetujuan belum tercatat. Silakan coba lagi.');
       }
+      await refetch();
       navigate('/dashboard', { replace: true });
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Pendaftaran belum selesai. Silakan coba lagi.'));
@@ -75,6 +79,7 @@ export function OnboardingPage() {
               autoComplete="name"
               type="text"
               value={name}
+              maxLength={150} disabled={loading}
               onChange={(e) => setName(e.target.value)}
               placeholder="Masukkan nama Anda"
               className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"

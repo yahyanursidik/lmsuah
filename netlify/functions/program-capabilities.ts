@@ -1,6 +1,6 @@
 import type { Config } from '@netlify/functions';
 import { createHandler } from './middleware/handler.js';
-import { getOptionalAuth, isGuest } from './utils/contentHelper.js';
+import { getOptionalAuth, isContributor, isGuest, isPublisher } from './utils/contentHelper.js';
 import { ForbiddenError } from './middleware/auth.js';
 import { featureReadiness } from './utils/advanced-features.js';
 import { getUserPermissions } from './utils/permissions.js';
@@ -14,6 +14,9 @@ export default createHandler(async request => {
   const permissions = administrator ? [] : await getUserPermissions(session!.userId);
   const can = (permission: string) => administrator || permissions.includes(permission);
   return { id: 'program-capabilities', privatePdf: pdf.available, programRevisions: revisions.available, privatePdfRequested: pdf.requested, programRevisionsRequested: revisions.requested, privatePdfReason: pdf.reason, programRevisionsReason: revisions.reason, maxPdfBytes: 4 * 1024 * 1024,
+    canManageAccounts: can('role.assign'), canManageSettings: can('settings.manage'),
+    canViewEnrollments: administrator, canManageAnnouncements: administrator,
+    canWriteContent: isContributor(session), canPublishContent: isPublisher(session),
     canEditPrograms: can('program.update'), canReviewPrograms: can('program.review'), canPublishPrograms: can('program.publish'),
     canEditLessons: can('lesson.update'), canCreateLessons: can('lesson.create'), canReviewLessons: can('lesson.review'), canPublishLessons: can('lesson.publish'),
     canEditQuizzes: can('quiz.update') && can('quiz.create'), canReviewQuizzes: can('quiz.review'), canPublishQuizzes: can('quiz.publish'),

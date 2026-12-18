@@ -1,8 +1,9 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Learning Continuation Workbench · design-system: design.md · designed-as-app */
 import { useGetIdentity, useList } from '@refinedev/core';
+import { AppImage } from '@/components/ui/AppImage';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Bookmark, BookOpen, CalendarDays, CheckCircle2, ClipboardCheck, ExternalLink, FileText, MapPin, Play, RefreshCw } from 'lucide-react';
-import { getUserBookmarks, getUserNotes } from '@/lib/userStore';
+import { useCollectionChange } from '@/lib/useCollectionChange';
 import { useLearningData } from '@/lib/useLearningData';
 import { LearningSyncNotice } from '@/components/ui/LearningSyncNotice';
 import { DashboardState } from '@/components/ui/DashboardState';
@@ -16,7 +17,7 @@ type Identity = { id: string; name?: string };
 type Announcement = { id: string; title: string; content: string; linkUrl?: string; createdAt?: string };
 const shortcuts = [
   { title: 'Katalog kajian', href: '/belajar/katalog', icon: BookOpen },
-  { title: 'Kuis & hasil evaluasi', href: '/belajar/progres', icon: ClipboardCheck },
+  { title: 'Kuis & hasil evaluasi', href: '/belajar/progres#evaluasi', icon: ClipboardCheck },
   { title: 'Lokasi majelis', href: '/belajar/lokasi', icon: MapPin },
   { title: 'Catatan belajar', href: '/tersimpan?tab=catatan', icon: FileText },
 ];
@@ -28,15 +29,15 @@ export function DashboardPage() {
   const { data: identity } = useGetIdentity<Identity>();
   const userId = identity?.id || '';
   const learning = useLearningData(userId);
-  const hasLearningHistory = !!userId && (learning.progress.length > 0 || learning.enrollments.some(item => item.status === 'active'));
+  const hasLearningHistory = !!userId && (learning.progress.length > 0 || learning.enrollments.some(item => item.status !== 'dropped'));
   const { programs, lessons, schedules, isProgramsLoading, isLessonsLoading, isSchedulesLoading, isRefreshing, programsError, lessonsError, schedulesError, refetch } = useParticipantPortalData({ includeLessons: hasLearningHistory });
   const { query: announcementsQuery, result: announcementsResult } = useList<Announcement>({
     resource: 'announcements', filters: [{ field: 'status', operator: 'eq', value: 'published' }],
     sorters: [{ field: 'createdAt', order: 'desc' }], pagination: { mode: 'server', currentPage: 1, pageSize: 5 },
   });
   const announcements = announcementsResult.data || [];
-  const notes = userId ? getUserNotes(userId) : [];
-  const bookmarks = userId ? getUserBookmarks(userId) : [];
+  const collection = useCollectionChange(userId);
+  const collectionReady = !!userId && !collection.loading && !collection.error;
   const accountReady = !!userId && !learning.loading && !learning.error;
   const contentReady = !isProgramsLoading && !isLessonsLoading && !programsError && !lessonsError;
   const publishedPrograms = programs.filter(item => item.status === 'published');
@@ -44,12 +45,15 @@ export function DashboardPage() {
   const validLessons = lessons.filter((lesson): lesson is typeof lesson & { programId: string } => lesson.status === 'published' && !!lesson.programId && programById.has(lesson.programId));
   const lessonById = new Map(validLessons.map(lesson => [lesson.id, lesson]));
   const progressById = new Map(learning.progress.map(item => [item.lessonId, item]));
-  const followedIds = new Set(learning.enrollments.filter(item => item.status === 'active').map(item => item.programId));
+  const subscriptions = new Map(learning.enrollments.map(item => [item.programId, item.status]));
+  const followedIds = new Set(learning.enrollments.filter(item => item.status !== 'dropped').map(item => item.programId));
+  const isActive = (id: string) => subscriptions.get(id) === 'active';
   const followed = publishedPrograms.filter(item => followedIds.has(item.id));
-  const recent = [...learning.progress].filter(item => !item.isCompleted && lessonById.has(item.lessonId))
+  const recent = [...learning.progress].filter(item => !item.isCompleted && lessonById.has(item.lessonId)
+      && !['completed', 'dropped'].includes(subscriptions.get(lessonById.get(item.lessonId)!.programId) || ''))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
   const next = accountReady && contentReady
-    ? (recent && lessonById.get(recent.lessonId)) || validLessons.filter(lesson => followedIds.has(lesson.programId) && !progressById.get(lesson.id)?.isCompleted)
+    ? (recent && lessonById.get(recent.lessonId)) || validLessons.filter(lesson => isActive(lesson.programId) && !progressById.get(lesson.id)?.isCompleted)
       .sort((a, b) => a.sequence - b.sequence)[0]
     : undefined;
   const savedProgress = next && progressById.get(next.id);
@@ -59,17 +63,17 @@ export function DashboardPage() {
   const agendas = getUpcomingAgenda(schedules);
   const nextSchedule = agendas[0];
   const followedAgenda = accountReady && preferences.scheduleReminder && !schedulesError
-    ? agendas.find(item => item.programId && followedIds.has(item.programId)) : undefined;
+    ? agendas.find(item => item.programId && isActive(item.programId)) : undefined;
   const remaining = accountReady && contentReady && preferences.progressReminder
-    ? validLessons.filter(item => followedIds.has(item.programId) && !progressById.get(item.id)?.isCompleted).length : 0;
+    ? validLessons.filter(item => isActive(item.programId) && !progressById.get(item.id)?.isCompleted).length : 0;
   const stream = nextSchedule ? getAgendaStream(nextSchedule) : undefined;
   const refreshing = !!(isRefreshing || announcementsQuery.isFetching || learning.loading);
-  const refresh = () => { void refetch(); void announcementsQuery.refetch(); if (userId) void learning.refresh(); };
+  const refresh = () => { void refetch(); void announcementsQuery.refetch(); void collection.refresh(); if (userId) void learning.refresh(); };
   const metrics = [
     { title: 'Kajian diikuti', value: accountReady && !isProgramsLoading && !programsError ? followed.length : undefined, href: '/belajar', icon: BookOpen },
     { title: 'Pertemuan selesai', value: accountReady && contentReady ? validLessons.filter(lesson => progressById.get(lesson.id)?.isCompleted).length : undefined, href: '/belajar/progres', icon: CheckCircle2 },
-    { title: 'Catatan', value: userId ? notes.length : undefined, href: '/tersimpan?tab=catatan', icon: FileText },
-    { title: 'Tersimpan', value: userId ? bookmarks.length : undefined, href: '/tersimpan', icon: Bookmark },
+    { title: 'Catatan', value: collectionReady ? collection.notes.length : undefined, href: '/tersimpan?tab=catatan', icon: FileText },
+    { title: 'Tersimpan', value: collectionReady ? collection.bookmarks.length : undefined, href: '/tersimpan', icon: Bookmark },
   ];
 
   return <div className="dash-workbench">
@@ -80,6 +84,7 @@ export function DashboardPage() {
       </button>
     </header>
     <LearningSyncNotice {...learning} />
+    {collection.error && <p role="alert" className="portal-feedback portal-feedback--error">Koleksi belum dapat dimuat. Gunakan Segarkan untuk mencoba lagi.</p>}
     {(followedAgenda || remaining > 0) && <nav aria-label="Pengingat belajar" className="flex flex-wrap gap-x-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-1">
       {followedAgenda && <Link className="dash-link" to={'/belajar/jadwal?' + new URLSearchParams({ agenda: followedAgenda.id })}>
         <CalendarDays size={16} aria-hidden="true" /> Kajian yang diikuti · {followedAgenda.title}, {formatAgendaDate(followedAgenda.date)}
@@ -88,6 +93,7 @@ export function DashboardPage() {
     </nav>}
     <div className="dash-grid">
       <section className="dash-panel dash-panel--learning" aria-labelledby="learning-next">
+        <AppImage className="dash-learning-art" src="/majelis-ilmu.webp" alt="" width={1280} height={853} loading="eager" />
         <h2 id="learning-next">Langkah belajar berikutnya</h2>
         {next ? <>
           <h3 className="dash-lead-title">{next.title}</h3>
@@ -116,6 +122,15 @@ export function DashboardPage() {
             <Link to={'/belajar/jadwal?' + new URLSearchParams({ agenda: nextSchedule.id })} className="portal-button"><CalendarDays size={16} aria-hidden="true" /> Detail agenda</Link>
             {stream && <a href={stream} target="_blank" rel="noopener noreferrer" className="dash-link">Buka siaran <ExternalLink size={14} aria-hidden="true" /></a>}
           </div>
+          {agendas.length > 1 && <ul className="dash-list mt-4 border-t border-stone-300">
+            {agendas.slice(1, 3).map(item => <li key={item.id}>
+              <Link className="dash-row" to={'/belajar/jadwal?' + new URLSearchParams({ agenda: item.id })}>
+                <span><small className="dash-meta">{formatAgendaDate(item.date)}{item.startTime && ' · ' + agendaTimeText(item)}</small>
+                  <strong>{item.title}{item.status === 'Pindah Lokasi' && ' · Lokasi berubah'}</strong></span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </li>)}
+          </ul>}
         </> : <DashboardState loading={isSchedulesLoading ? 'Memuat agenda…' : undefined} error={schedulesError ? 'Jadwal belum dapat dimuat.' : undefined} empty="Belum ada agenda mendatang." busy={isRefreshing} onRetry={() => void refetch()} />}
       </section>
     </div>
@@ -129,7 +144,7 @@ export function DashboardPage() {
       <div className="dash-stack">
         <section className="dash-panel" aria-labelledby="participant-courses">
           <div className="dash-panel-head">
-            <h2 id="participant-courses">{followed.length && accountReady ? 'Kajian aktif' : 'Program tersedia'}</h2>
+            <h2 id="participant-courses">{followed.length && accountReady ? 'Kajian yang diikuti' : 'Program tersedia'}</h2>
             <Link className="dash-link" to={followed.length && accountReady ? '/belajar' : '/belajar/katalog'}>{followed.length && accountReady ? 'Kajian saya' : 'Buka katalog'} <ArrowRight size={16} aria-hidden="true" /></Link>
           </div>
           {isProgramsLoading || programsError || !publishedPrograms.length

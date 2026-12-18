@@ -10,6 +10,12 @@ describe('Portal navigation', () => {
     expect(filterPortalNavigation('participant', 'JADWAL').flatMap(group => group.items).map(item => item.href)).toEqual(['/belajar/jadwal']);
     expect(filterPortalNavigation('admin', 'tidakada')).toEqual([]);
   });
+  it.each([
+    ['draf pertemuan', '/admin/lessons'], ['impor csv', '/admin/users'],
+    ['pemeliharaan', '/admin/settings'], ['pemateri', '/admin/schedules'],
+  ])('menemukan menu admin untuk %s', (search, href) => {
+    expect(filterPortalNavigation('admin', search).flatMap(group => group.items.map(item => item.href))).toEqual([href]);
+  });
   it('provides stable parents for program curriculum and lesson routes', () => {
     expect(getPortalTrail('admin', '/admin/programs/p-1/curriculum').map(item => item.href)).toEqual(['/admin', '/admin/programs', '/admin/programs/p-1', '/admin/programs/p-1/curriculum']);
     expect(getPortalTrail('participant', '/belajar/lesson/l-1').map(item => item.label)).toEqual(['Ringkasan', 'Kajian Saya', 'Pertemuan']);

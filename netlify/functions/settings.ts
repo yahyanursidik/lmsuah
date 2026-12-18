@@ -5,6 +5,7 @@ import { createHandler } from './middleware/handler.js';
 import { requireAuth, requirePermission } from './middleware/auth.js';
 import { systemSettings } from './db/schema/index.js';
 import { db } from './utils/db.js';
+import { HttpError } from './utils/http-error.js';
 import { validateBody } from './utils/validation.js';
 import { getDatabaseActorId, logMutationAudit } from './utils/contentHelper.js';
 
@@ -21,6 +22,7 @@ const defaults = {
 };
 
 const settingsSchema = z.object({
+  updatedAt: z.string().datetime().optional(),
   siteName: z.string().trim().min(3).max(80),
   supportEmail: z.union([z.string().trim().email(), z.literal('')]).optional(),
   defaultTimezone: z.enum(['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura']),
@@ -70,7 +72,7 @@ const settingsHandler = async (request: Request) => {
   if (method === 'PATCH' || method === 'PUT') {
     const session = await requireAuth(request);
     if (!session.isDevelopmentDemo) await requirePermission(session, 'settings.manage');
-    const body = await validateBody(request, settingsSchema);
+    const { updatedAt: expected, ...body } = await validateBody(request, settingsSchema);
     const actorId = getDatabaseActorId(session);
 
     await ensureSettingsTable();
@@ -83,6 +85,7 @@ const settingsHandler = async (request: Request) => {
       updatedAt: new Date(),
     }).onConflictDoUpdate({
       target: systemSettings.id,
+      setWhere: expected ? sql`floor(extract(epoch from ${systemSettings.updatedAt}) * 1000) = ${Date.parse(expected)}` : undefined,
       set: {
         ...body,
         supportEmail: body.supportEmail || null,
@@ -91,6 +94,7 @@ const settingsHandler = async (request: Request) => {
       },
     }).returning();
 
+    if (!saved) throw new HttpError(409, 'Pengaturan telah diubah admin lain. Batalkan perubahan untuk memuat pengaturan terbaru.');
     logMutationAudit('UPDATE', 'settings', SETTINGS_ID, session.userId, { changes: body });
     return { ...saved, supportEmail: saved.supportEmail || '' };
   }

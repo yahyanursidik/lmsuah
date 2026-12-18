@@ -20,20 +20,23 @@ import {
   isGuest,
 } from './utils/contentHelper.js';
 
+import { isWebLink } from '../../shared/web-link.js';
+
 const ALLOWED_FILTERS = ['status', 'name', 'slug', 'city'];
 const ALLOWED_SORTS = ['createdAt', 'updatedAt', 'name', 'city'];
 
+
 const venueFields = z.object({
-  slug: z.string().min(1),
-  name: z.string().min(1),
-  address: z.string().min(1),
+  slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Gunakan huruf kecil, angka, dan tanda hubung.'),
+  name: z.string().trim().min(1),
+  address: z.string().trim().min(1),
   district: z.string().optional(),
-  city: z.string().min(1),
+  city: z.string().trim().min(1),
   province: z.string().optional(),
   postalCode: z.string().optional(),
   latitude: z.string().optional(),
   longitude: z.string().optional(),
-  googleMapsUrl: z.string().optional(),
+  googleMapsUrl: z.string().trim().refine(value => !value || isWebLink(value), 'Gunakan tautan peta HTTP atau HTTPS.').optional(),
   description: z.string().optional(),
   capacity: z.string().optional(),
   phone: z.string().optional(),

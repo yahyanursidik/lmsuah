@@ -23,7 +23,8 @@ export function PublicLayout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
-  const { data: user } = useGetIdentity<Identity>();
+  const accessPage = ['/login', '/register', '/auth/complete'].includes(location.pathname);
+  const { data: user } = useGetIdentity<Identity>({ queryOptions: { enabled: !accessPage } });
   const { result: settings } = useOne<SystemSettings>({ resource: 'settings', id: 'general', queryOptions: { retry: false, staleTime: 30_000 } });
   const support = settings?.supportEmail?.trim() || 'ahlan@yahyanursidik.my.id';
   const registrationClosed = settings?.allowRegistration === false;
@@ -31,7 +32,6 @@ export function PublicLayout() {
   const restrictedPage = (registrationClosed && location.pathname === '/register') || (scheduleRestricted && location.pathname === '/schedules');
   const isAdmin = isAdminRole(user?.role);
   const dashboard = isAdmin ? '/admin' : '/dashboard';
-  const accessPage = ['/login', '/register', '/auth/complete'].includes(location.pathname);
   const redirect = accessPage ? new URLSearchParams(location.search).get('redirect') : location.pathname + location.search;
   const login = accessPath('/login', redirect);
   const register = accessPath('/register', redirect);

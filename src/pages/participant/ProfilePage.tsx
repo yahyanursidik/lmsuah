@@ -1,22 +1,60 @@
+import { usePortalLogout } from '@/lib/usePortalLogout';
+import { readJsonResponse } from '@/lib/api-response';
+import { fetchWrapper } from '@/providers/dataProvider';
+import { getErrorMessage } from '@/lib/error-message';
 import { useState } from 'react';
 import { readPreferences, savePreferences, type Preferences } from '@/lib/learning-preferences';
 import { AppImage } from '../../components/ui/AppImage';
-import { useGetIdentity, useLogout } from '@refinedev/core';
+import { useGetIdentity } from '@refinedev/core';
 import { Bell, Check, CircleUserRound, LogOut, Mail, Save, ShieldCheck } from 'lucide-react';
 
 type Identity = { id: string; name?: string; email?: string; role?: string; avatar?: string };
 
 export function ProfilePage() {
-  const { data: identity, isLoading } = useGetIdentity<Identity>();
-  if (!identity?.id) return <p role={isLoading ? 'status' : 'alert'}>{isLoading ? 'Memuat profil…' : 'Profil belum dapat dimuat. Silakan muat ulang.'}</p>;
-  return <Profile key={identity.id} identity={identity} />;
+  const { data: identity, isLoading, refetch } = useGetIdentity<Identity>();
+  if (!identity?.id) return isLoading ? <p role="status">Memuat profil…</p>
+    : <p role="alert">Profil belum dapat dimuat. <button type="button" className="dash-link" onClick={() => void refetch()}>Coba lagi</button></p>;
+  return <Profile key={identity.id} identity={identity} refresh={refetch} />;
 }
 
-function Profile({ identity }: { identity: Identity }) {
-  const { mutate: logout, isPending: isLoggingOut } = useLogout();
+function Profile({ identity, refresh }: { identity: Identity; refresh: () => Promise<unknown> }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(identity.name || '');
+  const [saving, setSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [nameSaved, setNameSaved] = useState(false);
+  const demo = identity.id.startsWith('demo-');
+  const saveName = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving || demo) return;
+    const value = name.trim();
+    if (value.length < 2 || value.length > 150) {
+      setProfileError('Nama harus terdiri dari 2 hingga 150 karakter.');
+      return;
+    }
+    setSaving(true);
+    setProfileError('');
+    try {
+      const response = await fetchWrapper('/api/profile/me', { method: 'PUT', body: JSON.stringify({ name: value }) });
+      const body = await readJsonResponse(response, '/api/profile/me');
+      if (body.data?.profile?.name !== value) throw new Error('Perubahan nama belum dapat dikonfirmasi.');
+      await refresh();
+      setNameSaved(true);
+      setEditing(false);
+    } catch (cause) {
+      setProfileError(getErrorMessage(cause, 'Nama belum tersimpan. Silakan coba lagi.'));
+    } finally { setSaving(false); }
+  };
+  const { logout, isLoggingOut, logoutError } = usePortalLogout();
   const [preferences, setPreferences] = useState(() => readPreferences(identity.id));
   const [saved, setSaved] = useState<boolean>();
-  const save = () => setSaved(savePreferences(identity.id, preferences));
+  const [original, setOriginal] = useState(preferences);
+  const modified = (Object.keys(original) as Array<keyof Preferences>).some(key => original[key] !== preferences[key]);
+  const save = () => {
+    const success = savePreferences(identity.id, preferences);
+    if (success) setOriginal(preferences);
+    setSaved(success);
+  };
   const options: Array<{ key: keyof Preferences; label: string; helper: string }> = [
     {
       key: 'scheduleReminder',
@@ -61,27 +99,35 @@ function Profile({ identity }: { identity: Identity }) {
               </p>
             </div>
           </div>
-          <dl className="mt-6 space-y-4 border-t border-stone-200 pt-5">
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Nama</dt>
-              <dd className="mt-1 text-sm font-semibold text-slate-800">
-                {identity?.name || 'Belum tersedia'}
-              </dd>
+          {!demo && (editing ? <form onSubmit={saveName} className="mt-4 space-y-2">
+            <label className="block text-sm font-semibold" htmlFor="account-name">Nama tampilan</label>
+            <input autoFocus id="account-name" autoComplete="name" maxLength={150} value={name}
+              disabled={saving} aria-invalid={!!profileError} onChange={event => { setName(event.target.value); setProfileError(''); }}
+              className="min-h-11 w-full rounded-lg border border-stone-300 px-3" />
+            {profileError && <p role="alert" className="text-sm text-rose-800">{profileError}</p>}
+            <div className="flex flex-wrap gap-x-4">
+              <button type="submit" className="portal-button portal-button--primary" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan nama'}</button>
+              <button type="button" className="min-h-11 text-sm font-semibold text-slate-700" disabled={saving} onClick={() => setEditing(false)}>Batal</button>
             </div>
+          </form> : <button type="button" className="dash-link mt-1" onClick={() => {
+            setName(identity.name || ''); setNameSaved(false); setProfileError(''); setEditing(true);
+          }}>Ubah nama</button>)}
+          {nameSaved && <p role="status" className="text-sm text-emerald-800">Nama tersimpan.</p>}
+          <dl className="mt-4 space-y-4 border-t border-stone-200 pt-5">
             <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Email</dt>
+              <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-600">Email</dt>
               <dd className="mt-1 flex min-w-0 items-center gap-2 text-sm text-slate-700">
-                <Mail className="h-4 w-4 shrink-0 text-slate-400" />
+                <Mail className="h-4 w-4 shrink-0 text-slate-600" />
                 <span className="[overflow-wrap:anywhere]">{identity.email || 'Belum tersedia'}</span>
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-400">ID akun</dt>
+              <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-600">ID akun</dt>
               <dd className="mt-1 break-all font-mono text-xs text-slate-500">{identity?.id || '—'}</dd>
             </div>
           </dl>
           <p className="mt-5 rounded-lg bg-stone-100 px-3 py-3 text-xs leading-5 text-slate-500">
-            Perubahan nama atau email mengikuti penyedia akun yang digunakan saat masuk.
+            {demo ? 'Profil demo tidak dapat diubah.' : 'Email mengikuti akun yang digunakan saat masuk.'}
           </p>
         </section>
         <section className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6">
@@ -118,15 +164,19 @@ function Profile({ identity }: { identity: Identity }) {
               </label>
             ))}
           </div>
-          <div className="mt-5 flex flex-col gap-2 border-t border-stone-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-5 flex flex-col gap-2 border-t border-stone-200 pt-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             {saved === false ? <span role="alert" className="text-sm text-rose-800">Gagal menyimpan. Periksa izin penyimpanan browser.</span> :
               <span role="status" className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800">
+                {modified && "Perubahan belum disimpan"}
                 {saved && <><Check className="h-4 w-4" /> Preferensi tersimpan</>}
               </span>}
+            {modified && <button type="button" className="min-h-11 text-sm font-semibold text-slate-700"
+              onClick={() => { setPreferences(original); setSaved(undefined); }}>Batalkan perubahan</button>}
             <button
               type="button"
+              disabled={!modified}
               onClick={save}
-              className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 active:bg-emerald-900"
+              className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white disabled:bg-slate-600 hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 active:bg-emerald-900"
             >
               <Save className="h-4 w-4" /> Simpan preferensi
             </button>
@@ -141,6 +191,7 @@ function Profile({ identity }: { identity: Identity }) {
             <p className="mt-1 text-xs leading-5 text-rose-700">
               Keluar dari portal pada perangkat ini. Catatan lokal tetap tersimpan di browser.
             </p>
+            {logoutError && <p role="alert" className="mt-2 text-sm text-rose-900">{logoutError}</p>}
           </div>
         </div>
         <button

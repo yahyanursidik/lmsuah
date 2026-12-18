@@ -91,7 +91,9 @@ const lessonFields = z.object({
 });
 
 const lessonSchema = lessonFields.extend({ status: lessonFields.shape.status.default('draft') });
-const lessonUpdateSchema = lessonFields.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
+const lessonUpdateSchema = lessonFields.partial().extend({
+  expectedUpdatedAt: z.string().datetime().optional(), removeQuizId: z.string().uuid().optional(),
+});
 type LessonInput = z.infer<typeof lessonSchema>;
 type LessonMaterial = NonNullable<LessonInput['materials']>[number];
 type LessonQuiz = NonNullable<LessonInput['quiz']>;
@@ -357,6 +359,30 @@ const lessonsHandler = async (request: Request) => {
     if (body.expectedUpdatedAt) writes.push(db.execute(sql`select 1 / case when exists (
       select 1 from ${lessons} where ${lessons.id} = ${resourceId}::uuid and floor(extract(epoch from ${lessons.updatedAt}) * 1000) = ${Date.parse(body.expectedUpdatedAt)}
     ) then 1 else 0 end as revision_guard`));
+    if (body.removeQuizId) {
+      requireContentDeleteAccess(authSession);
+      if (!body.expectedUpdatedAt || Object.keys(body).some(key => !['removeQuizId', 'expectedUpdatedAt'].includes(key))) {
+        throw new HttpError(400, 'Hapus kuis secara terpisah dengan versi pertemuan terbaru.');
+      }
+      const quizId = body.removeQuizId;
+      const [quiz] = await db.select({ id: quizzes.id }).from(quizzes)
+        .where(and(eq(quizzes.id, quizId), eq(quizzes.lessonId, resourceId))).limit(1);
+      if (!quiz) throw new HttpError(404, 'Kuis tidak ditemukan di pertemuan ini.');
+      const [attempt] = await db.select({ id: quizAttempts.id }).from(quizAttempts).where(eq(quizAttempts.quizId, quizId)).limit(1);
+      if (attempt) throw new HttpError(409, 'Peserta sudah memulai kuis ini. Nonaktifkan kuis untuk menjaga riwayat.');
+      writes.push(db.execute(sql`select 1 / case when exists (
+        select 1 from quizzes where id=${quizId}::uuid and lesson_id=${resourceId}::uuid
+      ) and not exists (select 1 from quiz_attempts where quiz_id=${quizId}::uuid) then 1 else 0 end as quiz_guard`));
+      const questionIds = db.select({ id: questions.id }).from(questions).where(eq(questions.quizId, quizId));
+      writes.push(db.delete(questionOptions).where(inArray(questionOptions.questionId, questionIds)));
+      writes.push(db.delete(questions).where(eq(questions.quizId, quizId)));
+      writes.push(db.delete(quizzes).where(eq(quizzes.id, quizId)));
+      const updatedAt = new Date();
+      writes.push(db.update(lessons).set({ updatedAt, updatedBy: databaseActorId }).where(eq(lessons.id, resourceId)));
+      await commit(resourceId, [existing[0].programId]);
+      logMutationAudit('DELETE', 'quizzes', quizId, authSession.userId, { lessonId: resourceId });
+      return { ...existing[0], updatedAt, quiz: null };
+    }
     if (body.sequence !== undefined || body.programId !== undefined) writes.push(db.execute(sql`select 1 / case when exists (
       select 1 from ${lessons} where ${lessons.programId} = ${body.programId ?? existing[0].programId}::uuid and ${lessons.sequence} = ${body.sequence ?? existing[0].sequence} and ${lessons.id} <> ${resourceId}::uuid
     ) then 0 else 1 end as sequence_guard`));

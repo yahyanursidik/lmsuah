@@ -1,7 +1,5 @@
 export const enrollmentLabels: Record<string, string> = { active: 'Aktif', completed: 'Selesai', dropped: 'Berhenti' };
-export const roleLabels: Record<string, string> = {
-  admin: 'Admin', administrator: 'Administrator', super_administrator: 'Super Admin', participant: 'Peserta',
-};
+export { roleLabels } from '../../../../shared/admin-directory';
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric',
   hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });

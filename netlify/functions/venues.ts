@@ -50,11 +50,16 @@ const venueUpdateSchema = venueFields.partial();
 const venuesHandler = async (request: Request) => {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
-  const session = await getOptionalAuth(request);
-
   const pathParts = url.pathname.split('/').filter(Boolean);
   const resourceId = pathParts.length > 2 ? pathParts[2] : null;
 
+  if (method === 'GET' && !resourceId && url.searchParams.get('preview') === 'home') {
+    const items = await db.select({
+      id: venues.id, name: venues.name, slug: venues.slug, city: venues.city, address: venues.address, image: venues.image,
+    }).from(venues).where(eq(venues.status, 'active')).orderBy(asc(venues.name), asc(venues.id)).limit(3);
+    return { items, total: items.length, page: 1, limit: 3 };
+  }
+  const session = await getOptionalAuth(request);
   if (method === 'GET') {
     const isGuestUser = isGuest(session);
 

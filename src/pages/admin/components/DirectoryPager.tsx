@@ -1,7 +1,6 @@
 import { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-
-export const pageSize = 20;
+import { pageSize } from '../../../../shared/admin-directory';
 
 export function DirectoryPager({ page, total, onChange, label }: {
   page: number; total: number; onChange: (page: number) => void; label: string;

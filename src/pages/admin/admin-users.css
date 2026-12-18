@@ -26,6 +26,8 @@
 .directory-actions button { font-size: .8125rem; padding-inline: .5rem; gap: .375rem; border-radius: .5rem; border: 1px solid #dce2e6; }
 .directory-actions svg { height: 1rem; width: 1rem; }
 .directory-actions button:hover, .directory-tabs button:hover { color: var(--color-accent); background: #eff7f2; }
+.directory-actions .directory-delete { color: #a50d38; border-color: #efc2cd; }
+.directory-actions .directory-delete:hover { color: #881337; background: #fff1f2; }
 @media (min-width: 78.01rem) {
   .admin-user-directory table { table-layout: fixed; }
   .admin-user-directory table:has(.directory-actions) th:last-child { width: 20%; }

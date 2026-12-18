@@ -5,6 +5,7 @@ import {
   CrudSorting,
 } from '@refinedev/core';
 import { assertJsonResponse, readJsonResponse } from '../lib/api-response';
+import { clearAccountSnapshot } from '../lib/query-client';
 
 export const API_URL = '/api';
 
@@ -88,6 +89,7 @@ export const fetchWrapper = async (url: string, options: RequestInit = {}) => {
     assertJsonResponse(response, url);
     // Keep both the timeout and indicator active until the entire body arrives.
     const body = await response.arrayBuffer();
+    if (!isRead && (url === '/api/profile/me' || url === '/api/admin/participants')) clearAccountSnapshot();
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   } catch (error) {
     if (options.signal?.aborted) throw error;

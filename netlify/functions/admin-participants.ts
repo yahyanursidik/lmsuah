@@ -2,7 +2,9 @@ import type { Config } from '@netlify/functions';
 import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createHandler } from './middleware/handler.js';
-import { requireAuth, requirePermission, ForbiddenError } from './middleware/auth.js';
+import { requireAuth, requirePermission, requireRole, ForbiddenError } from './middleware/auth.js';
+import { logMutationAudit } from './utils/contentHelper.js';
+import { canRemoveAccount } from '../../shared/admin-directory.js';
 import { db } from './utils/db.js';
 import { user, profiles, userRoles, account, enrollments, programs } from './db/schema/index.js';
 import { validateBody } from './utils/validation.js';
@@ -47,6 +49,43 @@ const adminParticipantsHandler = async (request: Request) => {
   await requirePermission(session, 'role.assign');
   const url = new URL(request.url);
   const targetId = url.searchParams.get('id');
+  if (request.method === 'DELETE') {
+    requireRole(session, ['admin', 'administrator', 'super_administrator']);
+    const { userId, email } = await validateBody(request, z.object({
+      userId: z.string().min(1), email: z.string().trim().min(1),
+    }).strict());
+    if (userId === session.userId) throw new ForbiddenError('Anda tidak dapat menghapus akun sendiri.');
+
+    // Lock the parent before checking roles so a simultaneous assignment cannot be erased.
+    const [target, result] = await db.batch([
+      db.execute(sql`select id, email from "user" where id=${userId} for update`),
+      db.execute(sql`with candidate as materialized (
+        select u.id, array(select role_id from user_roles where user_id=u.id) as roles,
+          exists(select 1 from enrollments where user_id=u.id) as enrolled,
+          exists(select 1 from privacy_consents where user_id=u.id)
+            or exists(select 1 from lesson_progress where user_id=u.id)
+            or exists(select 1 from quiz_attempts where user_id=u.id)
+            or exists(select 1 from user_notes where user_id=u.id)
+            or exists(select 1 from bookmarks where user_id=u.id) as history
+        from "user" u where u.id=${userId} and u.email=${email}
+      ), eligible as (
+        select id from candidate where roles <@ array['participant','guest']::text[] and not enrolled and not history
+      ), removed_sessions as (delete from session where user_id in (select id from eligible)),
+      removed_accounts as (delete from account where user_id in (select id from eligible)),
+      removed_roles as (delete from user_roles where user_id in (select id from eligible)),
+      removed_profiles as (delete from profiles where auth_user_id in (select id from eligible)),
+      removed as (delete from "user" where id in (select id from eligible) returning id)
+      select roles, enrolled, history, (select id from removed) as deleted from candidate`),
+    ]);
+    if (!target.rows[0]) throw new HttpError(404, 'Akun tidak ditemukan. Segarkan daftar pengguna.');
+    const row = result.rows[0];
+    if (!row) throw new HttpError(409, 'Email akun berubah. Segarkan daftar dan periksa kembali akun ini.');
+    if (!canRemoveAccount(row.roles as string[])) throw new ForbiddenError('Akun pengelola tidak dapat dihapus di sini.');
+    if (row.enrolled) throw new HttpError(409, 'Akun masih memiliki pendaftaran. Periksa Data pendaftaran terlebih dahulu.');
+    if (!row.deleted) throw new HttpError(409, 'Akun memiliki riwayat belajar, koleksi, atau persetujuan yang harus dipertahankan.');
+    logMutationAudit('DELETE', 'participants', userId, session.userId, {});
+    return { id: userId };
+  }
   if (request.method === 'GET') {
     if (targetId) {
       const [participant] = await db.select({

@@ -384,7 +384,7 @@ export function AdminSchedulesPage() {
                             disabled={isSaving || canPublishContent === false}
                             className="text-rose-700 hover:text-rose-900 hover:bg-rose-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="mr-1 h-3.5 w-3.5" /> Hapus
                           </Button>
                         </td>
                       </tr>

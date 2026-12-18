@@ -530,8 +530,8 @@ export function AdminProgramsPage() {
                       <button type="button" disabled={!revisionMode && (canWriteContent === false || (canPublishContent === false && program.status !== 'draft'))} onClick={() => handleOpenEditModal(program)} aria-label={`Edit ${program.title}`} title="Edit program" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
                         <Edit3 className="h-4 w-4" aria-hidden="true" />
                       </button>
-                      <button type="button" disabled={canPublishContent === false} onClick={() => setProgramToDelete(program)} aria-label={`Hapus ${program.title}`} title="Hapus program" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50/60 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      <button type="button" disabled={canPublishContent === false} onClick={() => setProgramToDelete(program)} aria-label={`Hapus ${program.title}`} title="Hapus program" className="flex min-h-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold text-rose-800 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-500">
+                        <Trash2 className="h-4 w-4" aria-hidden="true" /> Hapus
                       </button>
                     </div>
                   </div>

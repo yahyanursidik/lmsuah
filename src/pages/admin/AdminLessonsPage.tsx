@@ -6,7 +6,8 @@ import { Plus, Pencil, Trash2, BookOpen, GitPullRequest } from 'lucide-react';
 import { AdminLessonForm } from './AdminLessonForm';
 import { DashboardState } from '@/components/ui/DashboardState';
 import { getErrorMessage } from '@/lib/error-message';
-import { DirectoryPager, pageSize } from './components/DirectoryPager';
+import { DirectoryPager } from './components/DirectoryPager';
+import { pageSize } from '../../../shared/admin-directory';
 import './admin-users.css';
 
 interface Lesson {
@@ -97,7 +98,7 @@ export function AdminLessonsPage() {
             <Link className="portal-button" to={path}>{revisions ? <><GitPullRequest/>Buka revisi</> : <><BookOpen/>Materi & kuis</>}</Link>
             {!revisions && canWriteContent !== false && <>
               <button aria-label={'Edit ' + item.title} disabled={canPublishContent === false && item.status !== 'draft'} onClick={() => setEditing(item)}><Pencil/>Edit</button>
-              <button aria-label={'Hapus ' + item.title} title="Hapus pertemuan" disabled={mutation.isPending || canPublishContent === false} onClick={() => handleDelete(item)}><Trash2 className="text-rose-800"/></button>
+              <button className="directory-delete" aria-label={'Hapus ' + item.title} title="Hapus pertemuan" disabled={mutation.isPending || canPublishContent === false} onClick={() => handleDelete(item)}><Trash2/>Hapus</button>
             </>}
           </div>
         </article>;

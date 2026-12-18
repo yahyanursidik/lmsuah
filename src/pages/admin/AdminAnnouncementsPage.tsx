@@ -157,10 +157,10 @@ export const AdminAnnouncementsPage: React.FC = () => {
                       onClick={() => handleDelete(item.id)}
                       aria-label={`Hapus ${item.title}`}
                       disabled={deleteMutation.isPending}
-                      className="border-red-200 hover:bg-red-50 hover:border-red-300 text-red-500"
+                      className="border-rose-200 text-rose-800 hover:border-rose-300 hover:bg-rose-50"
                       title="Hapus"
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size={14} /> Hapus
                     </Button>
                   </div>
                 </div>

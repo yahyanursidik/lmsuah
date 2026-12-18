@@ -1,6 +1,6 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Task Queue Workbench · design-system: design.md · designed-as-app */
 import { hiddenAdminLinks, useAdminAccess } from './components/admin-access';
-import { useList } from '@refinedev/core';
+import { useOne } from '@refinedev/core';
 import { ArrowRight, BookOpen, CalendarDays, Library, MapPin, Megaphone, RefreshCw, Settings, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { DashboardState } from '@/components/ui/DashboardState';
@@ -18,74 +18,64 @@ const operations = [
   { label: 'Pengaturan sistem', href: '/admin/settings', icon: Settings },
 ];
 
-function useDashboardList(resource: string, status?: string, pageSize = 1) {
-  return useList<Item>({
-    resource, pagination: { mode: 'server', currentPage: 1, pageSize },
-    filters: status ? [{ field: 'status', operator: 'eq', value: status }] : [],
-    sorters: pageSize > 1 ? [{ field: 'updatedAt', order: 'desc' }] : [],
-  });
-}
+type Summary = {
+  id: string; programs: number; lessons: number; venues: number; schedules: number;
+  programDraftCount: number; lessonDraftCount: number; draftPrograms: Item[]; draftLessons: Item[];
+};
 
-function DraftQueue({ title, list, linkFor, empty }: {
+function DraftQueue({ title, items, count, linkFor, empty }: {
   title: string;
-  list: ReturnType<typeof useDashboardList>;
+  items: Item[];
+  count: number;
   linkFor: (item: Item) => string;
   empty: string;
 }) {
-  const items = list.result.data || [];
-  const count = list.result.total ?? items.length;
   return <section className="dash-queue">
-    <h3>{title}{!list.query.isLoading && !list.query.isError && <span className="dash-queue-count">{countFormat.format(count)} draft</span>}</h3>
-    {list.query.isLoading || list.query.isError || !items.length
-      ? <DashboardState loading={list.query.isLoading ? 'Memuat draft…' : undefined} error={list.query.isError ? 'Daftar draft belum dapat dimuat.' : undefined} empty={empty} busy={list.query.isFetching} onRetry={() => void list.query.refetch()} />
+    <h3>{title}<span className="dash-queue-count">{countFormat.format(count)} draf</span></h3>
+    {!items.length
+      ? <DashboardState empty={empty} />
       : <ul className="dash-list">{items.slice(0, 3).map(item => <li key={item.id}>
         <Link to={linkFor(item)} className="dash-row"><span><strong>{item.title}</strong></span><ArrowRight size={16} aria-hidden="true" /></Link>
       </li>)}</ul>}
-    {!list.query.isError && count > 3 && <p className="dash-meta">Menampilkan 3 draft terbaru.</p>}
+    {count > 3 && <p className="dash-meta">Menampilkan 3 draf terbaru.</p>}
   </section>;
 }
 
 export function AdminDashboardPage() {
   const hidden = hiddenAdminLinks(useAdminAccess());
-  const programs = useDashboardList('programs');
-  const lessons = useDashboardList('lessons');
-  const venues = useDashboardList('venues', 'active');
-  const schedules = useDashboardList('schedules');
-  const draftPrograms = useDashboardList('programs', 'draft', 3);
-  const draftLessons = useDashboardList('lessons', 'draft', 3);
+  const { result, query } = useOne<Summary>({ resource: 'admin', id: 'summary', queryOptions: { staleTime: 0 } });
   const metrics = [
-    { label: 'Program kajian', list: programs, href: '/admin/programs', icon: BookOpen },
-    { label: 'Pertemuan', list: lessons, href: '/admin/lessons', icon: Library },
-    { label: 'Lokasi aktif', list: venues, href: '/admin/venues', icon: MapPin },
-    { label: 'Agenda tercatat', list: schedules, href: '/admin/schedules', icon: CalendarDays },
+    { label: 'Program kajian', total: result?.programs, href: '/admin/programs', icon: BookOpen },
+    { label: 'Pertemuan', total: result?.lessons, href: '/admin/lessons', icon: Library },
+    { label: 'Lokasi aktif', total: result?.venues, href: '/admin/venues', icon: MapPin },
+    { label: 'Agenda tercatat', total: result?.schedules, href: '/admin/schedules', icon: CalendarDays },
   ];
-  const queries = [...metrics.map(metric => metric.list.query), draftPrograms.query, draftLessons.query];
-  const refreshing = queries.some(query => query.isFetching);
-  const metricError = metrics.some(metric => metric.list.query.isError);
+  const refreshing = query.isFetching;
 
   return <div className="dash-workbench">
     <header className="dash-heading">
       <div><h1>Dashboard admin</h1><p className="dash-meta">{dateFormat.format(new Date())} · WIB</p></div>
-      <button type="button" className="portal-button" disabled={refreshing} aria-busy={refreshing} onClick={() => void Promise.all(queries.map(query => query.refetch()))}>
+      <button type="button" className="portal-button" disabled={refreshing} aria-busy={refreshing} onClick={() => void query.refetch()}>
         <RefreshCw size={16} aria-hidden="true" /> {refreshing ? 'Memuat…' : 'Segarkan'}
       </button>
     </header>
     <section className="dash-metrics" aria-label="Ringkasan pengelolaan">
-      {metrics.map(({ label, list, href, icon: Icon }) => <Link key={label} to={href}>
+      {metrics.map(({ label, total, href, icon: Icon }) => <Link key={label} to={href}>
         <Icon size={18} aria-hidden="true" />
-        <strong>{list.query.isLoading || list.query.isError ? '—' : countFormat.format(list.result.total ?? list.result.data?.length ?? 0)}</strong>{' '}
+        <strong>{total == null ? '…' : countFormat.format(total)}</strong>{' '}
         <span>{label}</span>
-        {(list.query.isLoading || list.query.isError) && <small>{list.query.isLoading ? 'Memuat…' : 'Tidak tersedia'}</small>}
+        {total == null && <small>{query.isLoading ? 'Memuat…' : 'Tidak tersedia'}</small>}
       </Link>)}
     </section>
-    {metricError && <p role="alert" className="portal-feedback portal-feedback--error">Sebagian ringkasan belum dapat dimuat. Gunakan Segarkan untuk mencoba lagi.</p>}
+    {query.isError && <p role="alert" className="portal-feedback portal-feedback--error">Ringkasan belum dapat diperbarui. Pilih Segarkan untuk mencoba lagi.</p>}
     <div className="dash-grid">
       <section className="dash-panel dash-panel--learning" aria-labelledby="admin-queue">
         <div className="dash-panel-head"><h2 id="admin-queue">Perlu perhatian</h2><Link className="dash-link" to="/admin/programs?status=draft">Semua program draft <ArrowRight size={16} aria-hidden="true" /></Link></div>
-        <DraftQueue title="Program" list={draftPrograms} empty="Tidak ada program draft." linkFor={item => '/admin/programs/' + encodeURIComponent(item.id)} />
-        <DraftQueue title="Pertemuan" list={draftLessons} empty="Tidak ada pertemuan draft." linkFor={item => item.programId
+        {query.isLoading && <DashboardState loading="Memuat draf…"/>}
+        {result && <><DraftQueue title="Program" items={result.draftPrograms} count={result.programDraftCount} empty="Tidak ada program draf." linkFor={item => '/admin/programs/' + encodeURIComponent(item.id)} />
+        <DraftQueue title="Pertemuan" items={result.draftLessons} count={result.lessonDraftCount} empty="Tidak ada pertemuan draf." linkFor={item => item.programId
           ? '/admin/programs/' + encodeURIComponent(item.programId) + '/curriculum?' + new URLSearchParams({ lesson: item.id })
-          : '/admin/lessons'} />
+          : '/admin/lessons'} /></>}
       </section>
       <section className="dash-panel" aria-labelledby="admin-tools">
         <div className="dash-panel-head"><h2 id="admin-tools">Area kerja</h2></div>

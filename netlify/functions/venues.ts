@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions';
 import { createHandler } from './middleware/handler.js';
 import { db } from './utils/db.js';
+import { homeVenueQuery } from './utils/home-data-queries.js';
 import { venues } from './db/schema/index.js';
 import { eq, and, asc, desc, count, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -54,9 +55,7 @@ const venuesHandler = async (request: Request) => {
   const resourceId = pathParts.length > 2 ? pathParts[2] : null;
 
   if (method === 'GET' && !resourceId && url.searchParams.get('preview') === 'home') {
-    const items = await db.select({
-      id: venues.id, name: venues.name, slug: venues.slug, city: venues.city, address: venues.address, image: venues.image,
-    }).from(venues).where(eq(venues.status, 'active')).orderBy(asc(venues.name), asc(venues.id)).limit(3);
+    const items = await homeVenueQuery();
     return { items, total: items.length, page: 1, limit: 3 };
   }
   const session = await getOptionalAuth(request);

@@ -163,7 +163,7 @@ export function agendaDateText(date: string) {
   return day ? fullAgendaDate.format(day) : date?.trim() || 'Tanggal menyusul';
 }
 
-export function agendaTimeText(schedule: Pick<ScheduleItem, 'startTime' | 'endTime' | 'time' | 'timezone'>) {
+export function agendaTimeText(schedule: { startTime?: string | null; endTime?: string | null; time?: string; timezone?: string | null }) {
   const value = schedule.time?.trim() || [schedule.startTime, schedule.endTime].filter(Boolean).join(' – ');
   const label = agendaZone(schedule.timezone)?.label || schedule.timezone;
   return value ? value + (/\b(WIB|WITA|WIT)\b/i.test(value) ? '' : ' ' + label) : 'Waktu menyusul';

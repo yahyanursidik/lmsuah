@@ -1,0 +1,42 @@
+[data-home-starter] {
+  min-height: 100dvh;
+  font: 1rem / 1.5 var(--font-body);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  --color-emerald-950: oklch(26.2% 0.051 172.552);
+}
+body:has([data-home-starter]) { margin: 0; }
+[data-home-starter] *, [data-home-starter] *::before, [data-home-starter] *::after { box-sizing: border-box; }
+[data-home-starter] :is(h1, p) { margin: 0; }
+[data-home-starter] img { display: block; }
+[data-home-starter] a { color: inherit; text-decoration: none; }
+[data-home-starter] :is(button, input) { border: 0; font: inherit; }
+[data-home-starter] .sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px;
+  padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.home-starter-header { background: var(--color-surface); border-bottom: 1px solid var(--color-rule); }
+.home-starter-header > div {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: 0 1rem; max-width: 80rem; min-height: 4rem; margin: auto;
+}
+.home-starter-brand { display: flex; gap: .75rem; align-items: center; min-width: 0; }
+.home-starter-brand img { border-radius: .5rem; object-fit: cover; }
+.home-starter-brand strong { display: block; font-size: .875rem; font-weight: 700; }
+.home-starter-brand small { display: block; font-size: .75rem; color: var(--color-ink-2); }
+.home-starter-header nav { display: none; align-items: center; }
+.home-starter-header :is(nav a, .home-starter-login) {
+  white-space: nowrap; display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 .75rem;
+  font-size: .875rem; font-weight: 650; border-radius: .5rem;
+}
+.home-starter-header [aria-current] { background: var(--color-paper-2); text-decoration: underline; }
+.home-starter-header .home-starter-login { background: var(--color-accent); color: var(--color-accent-ink); }
+[data-home-starter] :is(a, input, button):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (min-width: 40rem) {
+  .home-starter-header > div { padding-inline: 1.5rem; }
+  .home-starter-brand strong { font-size: 1rem; }
+}
+@media (min-width: 64rem) {
+  .home-starter-header > div { padding-inline: 2rem; min-height: 5rem; }
+  .home-starter-header nav { display: flex; }
+}

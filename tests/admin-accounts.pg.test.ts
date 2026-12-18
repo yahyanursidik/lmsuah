@@ -11,6 +11,7 @@ import summary from '../netlify/functions/admin-summary';
 import lessons from '../netlify/functions/lessons';
 import schedules from '../netlify/functions/schedules';
 import venues from '../netlify/functions/venues';
+import home from '../netlify/functions/home';
 
 const state = vi.hoisted(() => ({
   db: null as Awaited<ReturnType<typeof isolatedHttpDatabase>> | null,
@@ -202,4 +203,39 @@ it('memilih dua agenda terdekat dan tiga lokasi aktif tanpa mengunduh deskripsi 
   const places = (await (await call(venues, 'GET', undefined, 'venues?preview=home')).json()).data;
   expect(places.items).toHaveLength(3);
   expect(places.items[0]).not.toHaveProperty('description');
+});
+
+it('membaca beranda dalam satu batch dan menyembunyikan agenda saat akses publik ditutup', async () => {
+  const { client, db } = state.db!;
+  await client.exec(`
+    insert into programs (title, slug, status, updated_at)
+      select 'Program Publik ' || n, 'home-' || n, 'published', now() + n * interval '1 second' from generate_series(1, 5) n;
+    insert into programs (title, slug, status, updated_at) values ('Program Rahasia', 'home-draft', 'draft', now() + interval '1 day');
+    insert into series (program_id, title, slug, status, sequence)
+      select id, 'Seri terbit', 'home-seri', 'published', 1 from programs where slug='home-5';
+    insert into books (title, slug, status) values ('Rujukan publik', 'home-book', 'published'), ('Rujukan privat', 'home-private', 'draft');
+    insert into series_books (series_id, book_id, sequence)
+      select s.id, b.id, 1 from series s, books b where s.slug='home-seri' and b.slug in ('home-book','home-private');
+    update system_settings set show_public_schedule=true where id='general';
+  `);
+  const batch = vi.spyOn(db, 'batch');
+  try {
+    const first = await call(home, 'GET', undefined, 'home');
+    const result = (await first.json()).data;
+    expect(first.status).toBe(200);
+    expect(first.headers.get('Server-Timing')).toMatch(/^home;dur=\d/);
+    expect(first.headers.get('Cache-Control')).toContain('no-store');
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(result.programs.map((item: { title: string }) => item.title)).toEqual([5, 4, 3, 2].map(n => 'Program Publik ' + n));
+    expect(result.programs[0].bookTitle).toBe('Rujukan publik');
+    expect(result.venues).toHaveLength(3);
+    expect(result.agenda.map((item: { title: string }) => item.title)).toEqual(['Agenda 2', 'Agenda 3']);
+    await client.exec("update system_settings set show_public_schedule=false where id='general'");
+    const restricted = (await (await call(home, 'GET', undefined, 'home')).json()).data;
+    expect(restricted.settings.showPublicSchedule).toBe(false);
+    expect(restricted.agenda).toEqual([]);
+    expect((await call(home, 'POST', {}, 'home')).status).toBe(405);
+  } finally {
+    batch.mockRestore();
+  }
 });

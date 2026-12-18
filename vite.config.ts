@@ -25,6 +25,14 @@ function netlifyFunctionsPlugin(): Plugin {
 
   return {
     name: 'netlify-functions-dev',
+    configurePreviewServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+        if (pathname !== '/' && !pathname.startsWith('/api/') && !path.extname(pathname) &&
+            req.headers.accept?.includes('text/html')) req.url = '/app.html';
+        next();
+      });
+    },
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         if (!req.url || !req.url.startsWith('/api/')) {

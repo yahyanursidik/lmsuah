@@ -8,6 +8,7 @@ import { useGetIdentity, useOne } from '@refinedev/core';
 import type { SystemSettings } from '@/lib/portal-settings';
 import { BookOpen, CalendarDays, Home, MapPin, Menu, UserRound, ArrowRight } from 'lucide-react';
 import { isAdminRole } from '../../providers/authProvider';
+import { useHomeData } from '../../lib/useHomeData';
 
 type Identity = { id: string; name?: string; email?: string; role?: string; avatar?: string };
 const destinations = [
@@ -24,8 +25,12 @@ export function PublicLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const accessPage = ['/login', '/register', '/auth/complete'].includes(location.pathname);
+  const isHome = location.pathname === '/';
   const { data: user } = useGetIdentity<Identity>({ queryOptions: { enabled: !accessPage } });
-  const { result: settings } = useOne<SystemSettings>({ resource: 'settings', id: 'general', queryOptions: { retry: false, staleTime: 30_000 } });
+  const home = useHomeData(isHome);
+  const portalSettings = useOne<SystemSettings>({ resource: 'settings', id: 'general',
+    queryOptions: { enabled: !isHome, retry: false, staleTime: 30_000 } });
+  const settings = isHome ? home.data?.settings : portalSettings.result;
   const support = settings?.supportEmail?.trim() || 'ahlan@yahyanursidik.my.id';
   const registrationClosed = settings?.allowRegistration === false;
   const scheduleRestricted = (!user || user.role === 'guest') && settings?.showPublicSchedule === false;
@@ -45,7 +50,7 @@ export function PublicLayout() {
     <header className="sticky top-0 z-30 border-b border-[var(--color-rule)] bg-[var(--color-surface)]">
       <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:min-h-20 lg:px-8">
         <Link to="/" className="flex min-h-11 min-w-0 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]">
-          <AppImage src="/logo-abu-haidar.jpg" kind="brand" loading="eager" alt="" width="44" height="44" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+          <AppImage src="/logo-abu-haidar-112.webp" kind="brand" loading="eager" alt="" width="44" height="44" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
           <span className="min-w-0"><span className="block truncate text-sm font-bold sm:text-base">Kajian Abu Haidar</span><span className="block text-xs text-[var(--color-ink-2)]">Ruang belajar bersama</span></span>
         </Link>
         <nav aria-label="Navigasi utama" className="hidden items-center gap-1 lg:flex">

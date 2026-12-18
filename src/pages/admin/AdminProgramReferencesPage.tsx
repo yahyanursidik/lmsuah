@@ -85,7 +85,7 @@ export function AdminProgramReferencesPage() {
     message: string;
   } | null>(null);
   const pending = createMutation.isPending || updateMutation.isPending;
-  const dialog = useDialog({
+  const { ref: dialogRef, close: closeDialog } = useDialog({
     open: !!form,
     pending,
     dirty: !!form && JSON.stringify(form) !== initial,
@@ -299,7 +299,7 @@ export function AdminProgramReferencesPage() {
       {form && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center bg-white/85 sm:items-center sm:p-4">
           <div
-            ref={dialog.ref}
+            ref={dialogRef}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
@@ -457,7 +457,7 @@ export function AdminProgramReferencesPage() {
                     type="button"
                     className={button}
                     disabled={pending}
-                    onClick={dialog.close}
+                    onClick={closeDialog}
                   >
                     Batal
                   </button>

@@ -1,5 +1,5 @@
-/// <reference types="vitest" />
-import { defineConfig, loadEnv, Plugin } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
@@ -125,16 +125,18 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss(), netlifyFunctionsPlugin()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
+        '@': path.resolve(import.meta.dirname, './src'),
       },
     },
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         output: {
-          manualChunks: {
-            framework: ['react', 'react-dom', 'react-router-dom'],
-            data: ['@refinedev/core', '@tanstack/react-query'],
-            authentication: ['better-auth/react'],
+          codeSplitting: {
+            groups: [
+              { name: 'framework', test: /node_modules[\\/](react|react-dom|react-router(-dom)?|scheduler)[\\/]/ },
+              { name: 'data', test: /node_modules[\\/](@refinedev|@tanstack)[\\/]/ },
+              { name: 'authentication', test: /node_modules[\\/](@better-auth|better-auth)[\\/]/ },
+            ],
           },
         },
       },

@@ -51,7 +51,7 @@ export function ProgramsPage() {
             {filtered && <button type="button" className="discovery-action" onClick={reset}>Hapus filter</button>}
           </DiscoveryEmpty>
         ) : (
-          <DiscoveryResults items={visible} unit="program" page={params.get('page')} showPage={page => change({ page }, true)}>
+          <DiscoveryResults items={visible} unit="program" reset={filtered ? reset : undefined} page={params.get('page')} showPage={page => change({ page }, true)}>
             {entries => <ul className="discovery-index">
               {entries.map(program => <li key={program.id}>
                 <ProgramIndexEntry program={program} directory={catalog} search={location.search} />

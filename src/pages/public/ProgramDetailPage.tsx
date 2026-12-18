@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCollectionChange } from '@/lib/useCollectionChange';
+import { accessPath } from '@/lib/access-path';
 import { useGetIdentity, useList, useOne } from '@refinedev/core';
 import { ArrowLeft, ArrowRight, Bookmark, CalendarDays, CheckCircle2, PlayCircle, Plus } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -23,7 +24,7 @@ export function ProgramDetailPage() {
   const inPortal = catalog.startsWith('/belajar/');
   const back = directoryReturnPath(catalog, location.state);
   const lessonPrefix = inPortal ? '/belajar/lesson' : '/lesson';
-  const [bookmark, setBookmark] = useState<{ account: string; id: string; saved: boolean }>();
+  const collection = useCollectionChange();
 
   const { query: programQuery, result: record } = useOne<Omit<Program, 'status' | 'lessons'> & { status: string; slug?: string }>({
     resource: 'programs',
@@ -48,12 +49,11 @@ export function ProgramDetailPage() {
   const next = lessons.find(lesson => !completed.has(lesson.id));
   const resume = next || lessons[0];
   const enrolled = !!program && learning.enrollments.some(entry => entry.programId === program.id && entry.status === 'active');
-  const saved = !!(program && userId && (bookmark?.account === userId && bookmark.id === program.id
-    ? bookmark.saved : isBookmarked(userId, 'program', program.id)));
+  const saved = !!(program && isBookmarked(userId, 'program', program.id));
   const notFound = [403, 404].includes(programQuery.error?.statusCode || 0);
 
   function login() {
-    navigate('/login?' + new URLSearchParams({ redirect: location.pathname + location.search }));
+    navigate(accessPath('/login', location.pathname + location.search));
   }
 
   return (
@@ -89,13 +89,13 @@ export function ProgramDetailPage() {
                   <button type="button" className="discovery-action" aria-pressed={saved}
                     onClick={() => {
                       if (!userId) return login();
-                      const value = toggleBookmark(userId, 'program', program.id);
-                      setBookmark({ account: userId, id: program.id, saved: value });
+                      collection.change(() => toggleBookmark(userId, 'program', program.id));
                     }}>
                     <Bookmark size={17} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} />
-                    Simpan program
+                    {saved ? 'Program tersimpan' : 'Simpan program'}
                   </button>
                 </div>
+                {collection.error && <p role="alert" className="mt-2 text-sm text-rose-800">{collection.error}</p>}
                 {enrolled && lessons.length > 0 && <div className="discovery-section discovery-progress">
                   <label htmlFor="program-progress" className="discovery-count">{completedCount} dari {lessons.length} pertemuan selesai</label>
                   <progress id="program-progress" value={completedCount} max={lessons.length} />

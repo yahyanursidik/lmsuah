@@ -28,7 +28,8 @@ vi.mock("../netlify/functions/utils/db.js", () => ({
     }),
   },
 }));
-vi.mock("../netlify/functions/utils/contentHelper.js", () => ({
+vi.mock("../netlify/functions/utils/contentHelper.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../netlify/functions/utils/contentHelper")>(),
   getOptionalAuth: async () => ({
     userId: "admin-one",
     roles: ["administrator"],

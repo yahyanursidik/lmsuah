@@ -52,7 +52,7 @@ export function AdminDashboardPage() {
   const draftLessons = useDashboardList('lessons', 'draft', 3);
   const metrics = [
     { label: 'Program kajian', list: programs, href: '/admin/programs', icon: BookOpen },
-    { label: 'Pertemuan', list: lessons, href: '/admin/programs', icon: Library },
+    { label: 'Pertemuan', list: lessons, href: '/admin/lessons', icon: Library },
     { label: 'Lokasi aktif', list: venues, href: '/admin/venues', icon: MapPin },
     { label: 'Agenda tercatat', list: schedules, href: '/admin/schedules', icon: CalendarDays },
   ];
@@ -70,7 +70,7 @@ export function AdminDashboardPage() {
     <section className="dash-metrics" aria-label="Ringkasan pengelolaan">
       {metrics.map(({ label, list, href, icon: Icon }) => <Link key={label} to={href}>
         <Icon size={18} aria-hidden="true" />
-        <strong>{list.query.isLoading || list.query.isError ? '—' : countFormat.format(list.result.total ?? list.result.data?.length ?? 0)}</strong>
+        <strong>{list.query.isLoading || list.query.isError ? '—' : countFormat.format(list.result.total ?? list.result.data?.length ?? 0)}</strong>{' '}
         <span>{label}</span>
         {(list.query.isLoading || list.query.isError) && <small>{list.query.isLoading ? 'Memuat…' : 'Tidak tersedia'}</small>}
       </Link>)}

@@ -11,12 +11,14 @@ import {
   isActiveVenue, venueMapsHref, type DiscoveryVenue,
 } from '../../lib/public-discovery';
 import { getUpcomingAgenda } from '../../lib/public-home';
+import { usePublicAccess } from '@/lib/portal-settings';
 import type { ScheduleItem } from '../../mock/publicData';
 
 export function VenueDetailPage() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
   const { venues, schedule } = discoveryPaths(location.pathname);
+  const { scheduleRestricted } = usePublicAccess();
   const back = directoryReturnPath(venues, location.state);
   const [action, setAction] = useState<'copy' | 'share' | null>(null);
   const [feedback, setFeedback] = useState('');
@@ -32,7 +34,7 @@ export function VenueDetailPage() {
     resource: 'schedules',
     filters: venue ? [{ field: 'venueId', operator: 'eq', value: venue.id }] : [],
     pagination: { mode: 'off' },
-    queryOptions: { ...discoveryQueryOptions, enabled: !!venue },
+    queryOptions: { ...discoveryQueryOptions, enabled: !!venue && !scheduleRestricted },
   });
   const upcoming = venue ? getUpcomingAgenda((agendaResult.data || []).filter(row => row.venueId === venue.id)).slice(0, 3) : [];
   const address = venue && [venue.address, venue.district, venue.city, venue.postalCode].filter(Boolean).join(', ');
@@ -112,7 +114,7 @@ export function VenueDetailPage() {
               </div>
             </div>
 
-            <section className="discovery-section" aria-labelledby="venue-agenda-heading">
+            {!scheduleRestricted && <section className="discovery-section" aria-labelledby="venue-agenda-heading">
               <div className="discovery-section-heading">
                 <h2 id="venue-agenda-heading">Agenda mendatang</h2>
                 <Link className="discovery-action discovery-action--text" to={agendaPath(schedule, { venueId: venue.id, view: 'semua' })}>
@@ -136,7 +138,7 @@ export function VenueDetailPage() {
                     </div>
                   </li>)}
                 </ul>}
-            </section>
+            </section>}
           </>
         )}
     </div>

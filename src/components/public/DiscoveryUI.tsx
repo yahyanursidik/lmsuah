@@ -89,12 +89,13 @@ export function DiscoveryError({ message, retry, retrying }: {
   </div>;
 }
 
-export function DiscoveryResults<T>({ items, unit, page, perPage = 8, showPage, children }: {
+export function DiscoveryResults<T>({ items, unit, page, perPage = 8, showPage, reset, children }: {
   items: T[];
   unit: string;
   page: string | null;
   perPage?: number;
   showPage: (value: string) => void;
+  reset?: () => void;
   children: (visible: T[]) => ReactNode;
 }) {
   const requested = Number(page);
@@ -103,9 +104,12 @@ export function DiscoveryResults<T>({ items, unit, page, perPage = 8, showPage, 
   const visible = items.slice(0, current * perPage);
   const hasMore = visible.length < items.length;
   return <div className="discovery-results">
-    <p role="status" className="discovery-count">
-      {hasMore ? visible.length + ' dari ' : ''}{items.length} {unit}
-    </p>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p role="status" className="discovery-count">
+        {hasMore ? visible.length + ' dari ' : ''}{items.length} {unit}
+      </p>
+      {reset && <button type="button" className="discovery-action discovery-action--text" onClick={reset}>Hapus filter</button>}
+    </div>
     {children(visible)}
     {items.length > perPage && <button type="button" className="discovery-action discovery-more"
       aria-disabled={!hasMore} onClick={() => { if (hasMore) showPage(String(current + 1)); }}>
@@ -134,7 +138,7 @@ export function ProgramIndexEntry({ program, directory, search, heading = 'h2' }
     <div className="min-w-0">
       <span className="discovery-tag">{category}</span>
       <Heading className="discovery-item-title">{program.title}</Heading>
-      {program.bookTitle && <p className="discovery-meta discovery-book-title"><BookOpen size={15} aria-hidden="true" /> {program.bookTitle}</p>}
+      {program.bookTitle && program.bookTitle !== program.title && <p className="discovery-meta discovery-book-title"><BookOpen size={15} aria-hidden="true" /> {program.bookTitle}</p>}
       {program.description && <p className="discovery-excerpt">{program.description}</p>}
       <Link className="discovery-action discovery-action--text"
         to={detailPath(directory, program.id)} state={search ? { directory, search } : undefined}

@@ -26,6 +26,16 @@ const call = (method: string, body: unknown, path = '') => handler(new Request(`
 beforeEach(() => { state.session = { userId: 'admin', roles: ['administrator'] }; state.rows = [{ id, status: 'Rutin' }]; state.insert.mockClear(); state.update.mockClear(); });
 
 describe('Schedule handler regressions without production database writes', () => {
+  it('membatasi daftar dan detail untuk tamu ketika jadwal publik dimatikan', async () => {
+    state.session = null;
+    state.rows = [{ id, showPublicSchedule: false }];
+    for (const path of ['', '/' + id]) {
+      expect((await call('GET', undefined, path)).status).toBe(403);
+    }
+    state.session = { userId: 'account', roles: ['participant'] };
+    expect((await call('GET', undefined, '/' + id)).status).toBe(200);
+  });
+
   it.each([undefined, '', 'https://youtube.com/@tarbiyahSUnnah'])('uses the correct default for a live agenda with %s', async streamUrl => {
     expect((await call('POST', { ...valid, isLiveStream: true, streamUrl })).status).toBe(200);
     expect(state.insert).toHaveBeenCalledWith(expect.objectContaining({ streamUrl: TARBIYAH_STREAMS_URL }));
@@ -67,6 +77,17 @@ describe('Schedule handler regressions without production database writes', () =
   it('keeps an existing program when the field is omitted from an update', async () => {
     expect((await call('PATCH', { title: 'Baru' }, `/${id}`)).status).toBe(200);
     expect(state.update.mock.calls[0][0]).not.toHaveProperty('programId');
+  });
+  it('applies defaults only to new schedules', async () => {
+    expect((await call('POST', valid)).status).toBe(200);
+    expect(state.insert).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'Rutin', timezone: 'Asia/Jakarta', status: 'Rutin', isLiveStream: false,
+    }));
+    state.rows = [{ id, type: 'Tematik', timezone: 'Asia/Makassar', status: 'Diundur', isLiveStream: true }];
+    expect((await call('PATCH', { title: 'Baru' }, `/${id}`)).status).toBe(200);
+    expect(state.update).toHaveBeenCalledWith({
+      title: 'Baru', updatedBy: 'admin', updatedAt: expect.any(Date),
+    });
   });
   it('returns an actionable validation error for a missing venue', async () => {
     const response = await call('POST', { ...valid, venueId: '' });

@@ -12,7 +12,18 @@
 .access-guide a span { flex: 1; }
 .access-guide svg { width: 1rem; height: 1rem; flex-shrink: 0; color: var(--color-accent); }
 .access-signature { display: none; font-size: var(--text-sm); color: var(--color-ink-2); line-height: 1.7; }
-.access-panel { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-panel); padding: var(--space-md); min-width: 0; }
+.access-panel { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-panel); padding: var(--space-sm); min-width: 0; }
+.access-panel .access-button { white-space: normal; }
+.access-tabs { flex-wrap: wrap; }
+@media (max-width: 39.99rem) {
+  .access-page { padding-top: var(--space-sm); }
+  .access-shell { gap: var(--space-xs); }
+  .access-welcome h1 { font-size: 1.25rem; }
+  .access-panel h2 { font-size: 1.375rem; }
+  .access-panel .access-tabs { margin-bottom: var(--space-sm); }
+  .access-panel .access-divider { margin-block: var(--space-sm); }
+}
+.access-panel input:not([type=checkbox]) { font-size: 1rem; }
 .access-panel h2 { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .access-panel p { line-height: 1.65; }
 .access-tabs { display: flex; gap: var(--space-sm); border-bottom: var(--rule-thin) solid var(--color-rule); margin-bottom: var(--space-md); }

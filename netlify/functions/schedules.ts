@@ -6,8 +6,10 @@ import { schedules } from './db/schema/index.js';
 import { eq, and, asc, desc, count, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from './utils/validation.js';
+import { isPublicScheduleAllowed } from './utils/portal-policy.js';
 import {
   getOptionalAuth,
+  isGuest,
   parseQueryParams,
   requireContentCreateAccess,
   requireContentUpdateAccess,
@@ -21,25 +23,32 @@ import { validateDeletionId } from './utils/deletion-policy.js';
 const ALLOWED_FILTERS = ['venueId', 'programId', 'status', 'category', 'type', 'day', 'date'];
 const ALLOWED_SORTS = ['createdAt', 'updatedAt', 'date', 'startTime', 'title'];
 
-const scheduleSchema = z.object({
+const scheduleFields = z.object({
   programId: z.preprocess(value => value === '' ? null : value, z.string().uuid('Program terkait tidak valid').nullable().optional()),
   venueId: z.string().uuid('Pilih lokasi majelis yang valid'),
   title: z.string().trim().min(1, 'Judul kajian wajib diisi'),
   speaker: z.string().min(1),
   category: z.string().optional(),
-  type: z.enum(['Rutin', 'Tematik', 'Special']).optional().default('Rutin'),
+  type: z.enum(['Rutin', 'Tematik', 'Special']),
   day: z.string().min(1),
   date: z.string().min(1),
   startTime: z.string().optional(),
   endTime: z.string().optional(),
-  timezone: z.string().optional().default('Asia/Jakarta'),
-  status: z.enum(['Rutin', 'Dibatalkan', 'Diundur', 'Pindah Lokasi']).optional().default('Rutin'),
+  timezone: z.string(),
+  status: z.enum(['Rutin', 'Dibatalkan', 'Diundur', 'Pindah Lokasi']),
   statusReason: z.string().optional(),
-  isLiveStream: z.boolean().optional().default(false),
+  isLiveStream: z.boolean(),
   streamUrl: z.string().trim().refine(value => !value || isSafeStreamUrl(value), 'Gunakan tautan siaran HTTP atau HTTPS yang valid').optional(),
 });
 
-const scheduleUpdateSchema = scheduleSchema.partial();
+// Zod 4 also applies defaults inside partial objects. Only POST should fill omitted fields.
+const scheduleSchema = scheduleFields.extend({
+  type: scheduleFields.shape.type.default('Rutin'),
+  timezone: scheduleFields.shape.timezone.default('Asia/Jakarta'),
+  status: scheduleFields.shape.status.default('Rutin'),
+  isLiveStream: scheduleFields.shape.isLiveStream.default(false),
+});
+const scheduleUpdateSchema = scheduleFields.partial();
 
 const schedulesHandler = async (request: Request) => {
   const url = new URL(request.url);
@@ -50,6 +59,9 @@ const schedulesHandler = async (request: Request) => {
   const resourceId = pathParts.length > 2 ? pathParts[2] : null;
 
   if (method === 'GET') {
+    if (isGuest(session) && !(await isPublicScheduleAllowed())) {
+      throw new HttpError(403, 'Masuk sebagai peserta untuk melihat jadwal kajian.');
+    }
     if (resourceId) {
       const items = await db.select().from(schedules).where(eq(schedules.id, resourceId)).limit(1);
       const item = items[0];

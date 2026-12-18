@@ -30,16 +30,17 @@ import {
 const ALLOWED_FILTERS = ['status', 'title', 'slug'];
 const ALLOWED_SORTS = ['createdAt', 'updatedAt', 'title'];
 
-const programSchema = z.object({
+const programFields = z.object({
   slug: z.string().trim().min(1).max(160).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug hanya huruf kecil, angka, dan tanda hubung'),
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(500).optional(),
   coverImage: imageSourceSchema.nullable().optional(),
   category: z.string().trim().max(PROGRAM_CATEGORY_MAX_LENGTH).nullable().optional(),
-  status: z.enum(['draft', 'published', 'archived']).optional().default('draft'),
+  status: z.enum(['draft', 'published', 'archived']),
 });
 
-const programUpdateSchema = programSchema.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
+const programSchema = programFields.extend({ status: programFields.shape.status.default('draft') });
+const programUpdateSchema = programFields.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
 
 async function withProgramMetadata(items: Array<typeof programs.$inferSelect>, editor: boolean) {
   if (!items.length) return [];

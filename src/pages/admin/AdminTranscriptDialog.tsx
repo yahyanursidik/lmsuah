@@ -66,7 +66,7 @@ export function AdminTranscriptDialog({
   } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pending = uploading || mutation.isPending;
-  const dialog = useDialog({
+  const { ref: dialogRef, close: closeDialog } = useDialog({
     onClose,
     pending,
     dirty: Boolean(file || note.trim()),
@@ -160,7 +160,7 @@ export function AdminTranscriptDialog({
   return (
     <div className="fixed inset-0 z-[130] flex items-end justify-center bg-white/85 sm:items-center sm:p-4">
       <div
-        ref={dialog.ref}
+        ref={dialogRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
@@ -180,7 +180,7 @@ export function AdminTranscriptDialog({
           <button
             className={button}
             disabled={pending}
-            onClick={dialog.close}
+            onClick={closeDialog}
             aria-label="Tutup pengelolaan PDF"
           >
             Tutup

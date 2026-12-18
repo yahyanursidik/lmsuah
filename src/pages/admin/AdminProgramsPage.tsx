@@ -120,8 +120,12 @@ export function AdminProgramsPage() {
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState<ProgramItem | null>(null);
-  const [programToDelete, setProgramToDelete] = useState<ProgramItem | null>(null);
+  const [programToDelete, selectForDeletion] = useState<ProgramItem | null>(null);
   const [deleteError, setDeleteError] = useState('');
+  const setProgramToDelete = (program: ProgramItem | null) => {
+    setDeleteError('');
+    selectForDeletion(program);
+  };
   const [formData, setFormData] = useState<ProgramFormData>(EMPTY_FORM);
   const [searchQuery, setSearchQuery] = useState('');
   const [params, setParams] = useSearchParams();
@@ -140,7 +144,10 @@ export function AdminProgramsPage() {
   const [pendingProgramId, setPendingProgramId] = useState<string | null>(null);
   const [copiedProgramId, setCopiedProgramId] = useState<string | null>(null);
   const [manualSlug, setManualSlug] = useState(false);
-  const [page, setPage] = useState(1);
+  const filters = JSON.stringify([searchQuery, statusFilter, sortBy, categoryFilter]);
+  const [pagination, setPagination] = useState({ filters, page: 1 });
+  const page = pagination.filters === filters ? pagination.page : 1;
+  const setPage = (next: number) => setPagination({ filters, page: next });
 
   const { query: listQuery, result: listResult } = useList<ProgramItem>({
     resource: 'programs',
@@ -159,8 +166,8 @@ export function AdminProgramsPage() {
   const isSaving = Boolean(createMutation?.isPending || updateMutation?.isPending) || uploading;
   const isDeleting = Boolean(deleteMutation?.isPending || updateMutation?.isPending);
   const initialForm = editingProgram ? { title: editingProgram.title, slug: editingProgram.slug, description: editingProgram.description || '', coverImage: editingProgram.coverImage || '', category: editingProgram.category || '', status: editingProgram.status } : EMPTY_FORM;
-  const formDialog = useDialog({ open: isModalOpen, pending: isSaving, dirty: JSON.stringify(formData) !== JSON.stringify(initialForm), onClose: () => setIsModalOpen(false) });
-  const deleteDialog = useDialog({ open: !!programToDelete, pending: isDeleting, onClose: () => setProgramToDelete(null) });
+  const { ref: formDialogRef, close: handleCloseModal } = useDialog({ open: isModalOpen, pending: isSaving, dirty: JSON.stringify(formData) !== JSON.stringify(initialForm), onClose: () => setIsModalOpen(false) });
+  const { ref: deleteDialogRef } = useDialog({ open: !!programToDelete, pending: isDeleting, onClose: () => setProgramToDelete(null) });
 
   const statusCounts = useMemo(
     () => ({
@@ -196,14 +203,12 @@ export function AdminProgramsPage() {
   const pageCount = Math.max(1, Math.ceil(filteredPrograms.length / 12));
   const currentPage = Math.min(page, pageCount);
   const visiblePrograms = filteredPrograms.slice((currentPage - 1) * 12, currentPage * 12);
-  useEffect(() => setPage(1), [searchQuery, statusFilter, sortBy, categoryFilter]);
 
   useEffect(() => {
     if (isModalOpen) requestAnimationFrame(() => titleInputRef.current?.focus());
   }, [isModalOpen]);
 
   useEffect(() => {
-    setDeleteError('');
     if (programToDelete) requestAnimationFrame(() => deleteButtonRef.current?.focus());
   }, [programToDelete]);
 
@@ -232,7 +237,6 @@ export function AdminProgramsPage() {
     setIsModalOpen(true);
   };
 
-  const handleCloseModal = formDialog.close;
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -556,7 +560,7 @@ export function AdminProgramsPage() {
       {pageCount > 1 && <nav aria-label="Halaman daftar program" className="flex flex-wrap items-center justify-between gap-3"><Button type="button" variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</Button><span role="status" className="text-sm text-slate-600">Halaman {currentPage} dari {pageCount} · {filteredPrograms.length} program</span><Button type="button" variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Berikutnya</Button></nav>}
       {isModalOpen && (
         <div className="fixed inset-0 z-[100] flex items-end justify-center bg-white/85 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) handleCloseModal(); }}>
-          <div ref={formDialog.ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="program-form-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-xl sm:rounded-2xl">
+          <div ref={formDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="program-form-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-xl sm:rounded-2xl">
             <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
               <div>
                 <h2 id="program-form-title" className="text-lg font-bold text-slate-900">{editingProgram ? 'Edit program' : 'Tambah program baru'}</h2>
@@ -618,7 +622,7 @@ export function AdminProgramsPage() {
 
       {programToDelete && (
         <div className="fixed inset-0 z-[110] flex items-end justify-center bg-white/85 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isDeleting) setProgramToDelete(null); }}>
-          <div ref={deleteDialog.ref} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="delete-program-title" aria-describedby="delete-program-description" className="w-full rounded-t-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:max-w-md sm:rounded-2xl sm:p-6">
+          <div ref={deleteDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="delete-program-title" aria-describedby="delete-program-description" className="w-full rounded-t-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:max-w-md sm:rounded-2xl sm:p-6">
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-300"><Trash2 className="h-5 w-5" aria-hidden="true" /></div>
             <h2 id="delete-program-title" className="mt-4 text-lg font-bold text-slate-900">Hapus program?</h2>
             <p id="delete-program-description" className="mt-2 text-sm leading-6 text-slate-600">“{programToDelete.title}” hanya dapat dihapus permanen jika tidak memiliki pertemuan, modul, seri, jadwal, pendaftaran, atau revisi. Tindakan ini tidak dapat dibatalkan. Untuk program yang sudah digunakan, pilih Arsipkan; konten dan riwayat peserta tetap disimpan.</p>

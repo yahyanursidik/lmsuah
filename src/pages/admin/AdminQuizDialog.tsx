@@ -229,21 +229,19 @@ export function AdminQuizDialog({
     control,
     handleSubmit,
     reset,
-    watch,
     setValue,
     formState: { isDirty },
   } = useForm<QuizFormData>({ defaultValues: defaults() });
-  const dialog = useDialog({
+  const { ref: dialogRef, close: onClose } = useDialog({
     onClose: closeParent,
     pending: mutation.isPending,
     dirty: isDirty,
   });
-  const onClose = dialog.close;
   const { fields, append, remove } = useFieldArray({
     control,
     name: "questions",
   });
-  const enabled = watch("enabled");
+  const enabled = useWatch({ control, name: "enabled" });
   const baseRevision = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -291,7 +289,7 @@ export function AdminQuizDialog({
 
   return (
     <div
-      ref={dialog.ref}
+      ref={dialogRef}
       tabIndex={-1}
       className="fixed inset-0 z-[130] flex items-end justify-center bg-white/85 sm:items-center sm:p-4"
       role="dialog"
@@ -326,7 +324,7 @@ export function AdminQuizDialog({
           </button>
         </header>
         <form
-          onSubmit={handleSubmit(submit)}
+          onSubmit={event => handleSubmit(submit)(event)}
           className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6"
         >
           {lessonQuery.query.isError && (

@@ -8,6 +8,8 @@ import { Badge } from '../../components/ui/Badge';
 import { AdminAnnouncementForm } from './AdminAnnouncementForm';
 import type { Announcement } from '../../types';
 import { getErrorMessage } from '../../lib/error-message';
+import { useDialog } from '@/components/ui/useDialog';
+import { DashboardState } from '@/components/ui/DashboardState';
 
 export const AdminAnnouncementsPage: React.FC = () => {
   const { query: listQuery, result } = useList<Announcement>({
@@ -16,7 +18,10 @@ export const AdminAnnouncementsPage: React.FC = () => {
     sorters: [{ field: 'createdAt', order: 'desc' }],
   });
 
-  const announcements = result?.data || [];
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const announcements = (result?.data || []).filter(item =>
+    (!status || status === item.status) && [item.title, item.content].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())));
   const isLoading = listQuery?.isLoading;
 
   const { mutate: deleteMutate, mutation: deleteMutation } = useDelete();
@@ -24,13 +29,18 @@ export const AdminAnnouncementsPage: React.FC = () => {
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const { ref: dialogRef, close: closeDialog } = useDialog({ open: isFormOpen, dirty, pending, onClose: () => setIsFormOpen(false) });
 
   const handleCreate = () => {
+    setDirty(false);
     setEditingId(null);
     setIsFormOpen(true);
   };
 
   const handleEdit = (id: string) => {
+    setDirty(false);
     setEditingId(id);
     setIsFormOpen(true);
   };
@@ -49,7 +59,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {deleteError && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{deleteError}</p>}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col gap-3 items-start sm:flex-row sm:justify-between sm:items-center">
         <div>
           <h1 className="text-2xl font-semibold text-slate-800">Pengumuman</h1>
           <p className="text-sm text-slate-500">
@@ -62,8 +72,23 @@ export const AdminAnnouncementsPage: React.FC = () => {
         </Button>
       </div>
 
-      {isLoading ? (
-        <div className="text-center py-12 text-slate-500">Memuat pengumuman...</div>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <label className="flex-1 text-sm font-semibold">Cari pengumuman
+          <input type="search" className="mt-1 block w-full rounded-lg border border-stone-300 bg-white px-3 text-sm font-normal"
+            value={search} onChange={event => setSearch(event.target.value)} placeholder="Judul atau isi" />
+        </label>
+        <label className="text-sm font-semibold">Status
+          <select className="mt-1 block w-full rounded-lg border border-stone-300 bg-white px-3 text-sm font-normal sm:min-w-44" value={status} onChange={event => setStatus(event.target.value)}>
+            <option value="">Semua</option><option value="published">Terbit</option><option value="draft">Draf</option>
+          </select>
+        </label>
+      </div>
+      {listQuery?.isError ? <DashboardState error="Pengumuman gagal dimuat." onRetry={() => listQuery.refetch()} busy={listQuery.isFetching} />
+      : isLoading ? (
+        <DashboardState loading="Memuat pengumuman…" />
+      ) : announcements.length === 0 && (search.trim() || status) ? (
+        <div className="text-center"><p role="status">Tidak ada pengumuman yang cocok.</p>
+          <button type="button" className="portal-button mt-3" onClick={() => { setSearch(''); setStatus(''); }}>Hapus filter</button></div>
       ) : announcements.length === 0 ? (
         <Card className="text-center py-12">
           <p className="text-slate-500">Belum ada pengumuman.</p>
@@ -72,7 +97,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
           </Button>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {announcements.map((item) => (
             <Card key={item.id} className="flex flex-col h-full hover:shadow-md transition-shadow">
               {item.imageUrl && (
@@ -82,9 +107,9 @@ export const AdminAnnouncementsPage: React.FC = () => {
               )}
               <div className="p-5 flex-1 flex flex-col">
                 <div className="flex justify-between items-start mb-2 gap-2">
-                  <h3 className="font-semibold text-lg text-slate-800 line-clamp-2">{item.title}</h3>
+                  <h2 className="font-semibold text-lg text-slate-800 line-clamp-2">{item.title}</h2>
                   <Badge variant={item.status === 'published' ? 'success' : 'secondary'} className="shrink-0">
-                    {item.status === 'published' ? 'Published' : 'Draft'}
+                    {item.status === 'published' ? 'Terbit' : 'Draf'}
                   </Badge>
                 </div>
                 
@@ -101,7 +126,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
                   </div>
                 )}
                 
-                <div className="flex justify-between items-center mt-auto pt-4 border-t border-slate-100">
+                <div className="flex flex-wrap gap-2 justify-between items-center mt-auto pt-4 border-t border-slate-100">
                   <span className="text-xs text-slate-400">
                     {new Date(item.createdAt).toLocaleDateString('id-ID', {
                       day: 'numeric', month: 'short', year: 'numeric'
@@ -112,6 +137,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
                       variant="outline" 
                       size="sm"
                       onClick={() => handleEdit(item.id)}
+                      aria-label={`Edit ${item.title}`}
                       title="Edit"
                     >
                       <Edit size={14} className="text-slate-600" />
@@ -137,17 +163,20 @@ export const AdminAnnouncementsPage: React.FC = () => {
 
       {isFormOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="announcement-heading" tabIndex={-1}
+            onChange={() => setDirty(true)} className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[92dvh] overflow-y-auto">
             <div className="flex justify-between items-center p-4 border-b border-slate-100">
-              <h2 className="text-lg font-semibold">{editingId ? 'Edit Pengumuman' : 'Buat Pengumuman Baru'}</h2>
-              <button onClick={() => setIsFormOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <h2 id="announcement-heading" className="text-lg font-semibold">{editingId ? 'Edit Pengumuman' : 'Buat Pengumuman Baru'}</h2>
+              <button aria-label="Tutup formulir pengumuman" disabled={pending} onClick={closeDialog} className="text-slate-500 hover:text-slate-700">
                 <X size={20} />
               </button>
             </div>
-            <AdminAnnouncementForm 
-              id={editingId} 
-              onSuccess={() => setIsFormOpen(false)} 
-              onCancel={() => setIsFormOpen(false)} 
+            <AdminAnnouncementForm
+              key={editingId ?? 'new'}
+              id={editingId}
+              onSuccess={() => { setPending(false); setIsFormOpen(false); void listQuery.refetch(); }}
+              onPending={setPending}
+              onCancel={closeDialog}
             />
           </div>
         </div>

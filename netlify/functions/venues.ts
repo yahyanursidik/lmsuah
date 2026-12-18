@@ -11,6 +11,7 @@ import { HttpError } from './utils/http-error.js';
 import { assertDeletionAllowed, validateDeletionId } from './utils/deletion-policy.js';
 import {
   getOptionalAuth,
+  getDatabaseActorId,
   parseQueryParams,
   requireContentCreateAccess,
   requireContentUpdateAccess,
@@ -22,7 +23,7 @@ import {
 const ALLOWED_FILTERS = ['status', 'name', 'slug', 'city'];
 const ALLOWED_SORTS = ['createdAt', 'updatedAt', 'name', 'city'];
 
-const venueSchema = z.object({
+const venueFields = z.object({
   slug: z.string().min(1),
   name: z.string().min(1),
   address: z.string().min(1),
@@ -37,10 +38,11 @@ const venueSchema = z.object({
   capacity: z.string().optional(),
   phone: z.string().optional(),
   image: imageSourceSchema.optional(),
-  status: z.enum(['active', 'inactive']).optional().default('active'),
+  status: z.enum(['active', 'inactive']),
 });
 
-const venueUpdateSchema = venueSchema.partial();
+const venueSchema = venueFields.extend({ status: venueFields.shape.status.default('active') });
+const venueUpdateSchema = venueFields.partial();
 
 const venuesHandler = async (request: Request) => {
   const url = new URL(request.url);
@@ -147,8 +149,8 @@ const venuesHandler = async (request: Request) => {
         phone: body.phone,
         image: body.image,
         status: body.status,
-        createdBy: authSession.userId,
-        updatedBy: authSession.userId,
+        createdBy: getDatabaseActorId(authSession),
+        updatedBy: getDatabaseActorId(authSession),
       })
       .returning();
 
@@ -192,7 +194,7 @@ const venuesHandler = async (request: Request) => {
         ...(body.phone !== undefined && { phone: body.phone }),
         ...(body.image !== undefined && { image: body.image }),
         ...(body.status && { status: body.status }),
-        updatedBy: authSession.userId,
+        updatedBy: getDatabaseActorId(authSession),
         updatedAt: new Date(),
       })
       .where(eq(venues.id, resourceId))

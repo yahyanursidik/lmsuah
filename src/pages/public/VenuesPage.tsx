@@ -44,7 +44,7 @@ export function VenuesPage() {
             {filtered && <button type="button" className="discovery-action" onClick={reset}>Hapus filter</button>}
           </DiscoveryEmpty>
         ) : (
-          <DiscoveryResults items={visible} unit="lokasi" page={params.get('page')} perPage={9} showPage={page => change({ page }, true)}>
+          <DiscoveryResults items={visible} unit="lokasi" reset={filtered ? reset : undefined} page={params.get('page')} perPage={9} showPage={page => change({ page }, true)}>
             {entries => <ul className="discovery-venue-list">
               {entries.map(venue => {
                 const map = venueMapsHref(venue);

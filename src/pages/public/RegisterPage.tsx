@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
@@ -13,19 +13,22 @@ import {
   User,
 } from 'lucide-react';
 import { SEOHead } from '../../components/public/SEOHead';
-import { registerParticipant } from '@/lib/userStore';
+import { accessPath } from '@/lib/access-path';
+import { readJsonResponse } from '@/lib/api-response';
 import { AccessLayout } from '../../components/auth/AccessLayout';
 import { GoogleLoginButton } from '../../components/auth/GoogleLoginButton';
 
 export function RegisterPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const login = accessPath('/login', params.get('redirect'));
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phoneNum, setPhoneNum] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [agreeTerms, setAgreeTerms] = useState(true);
+  const [agreeTerms, setAgreeTerms] = useState(false);
 
   // Captcha state
   const [captcha, setCaptcha] = useState(() => ({
@@ -44,19 +47,20 @@ export function RegisterPage() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (errorMsg) errorRef.current?.focus(); }, [errorMsg]);
   const [isSuccess, setIsSuccess] = useState(false);
 
   // Strength indicator
   const passwordLengthOk = password.length >= 6;
-  const canUseLocalFallback = import.meta.env.DEV;
   
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!name.trim()) {
-      setErrorMsg('Nama lengkap wajib diisi.');
+    if (name.trim().length < 2) {
+      setErrorMsg('Nama lengkap minimal 2 karakter.');
       return;
     }
     if (!email.trim() || !email.includes('@')) {
@@ -77,7 +81,7 @@ export function RegisterPage() {
     }
     
     // Validate Captcha
-    if (!captchaAnswer.trim() || parseInt(captchaAnswer) !== captcha.num1 + captcha.num2) {
+    if (Number(captchaAnswer) !== captcha.num1 + captcha.num2) {
       setErrorMsg('Jawaban verifikasi keamanan (Captcha) salah.');
       regenerateCaptcha();
       return;
@@ -91,9 +95,9 @@ export function RegisterPage() {
     setIsLoading(true);
 
     try {
-      // 1. Coba pendaftaran via backend API
       const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/auth/register`, {
         method: 'POST',
+        signal: AbortSignal.timeout(45000),
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -104,49 +108,23 @@ export function RegisterPage() {
         }),
       });
 
-      const data = await res.json().catch(() => null);
-
-      if (res.ok) {
-        setIsSuccess(true);
-        setIsLoading(false);
+      const data = await readJsonResponse(res, '/api/auth/register');
+      if (!res.ok || !data?.data?.user) {
+        setErrorMsg(data?.error?.message || 'Pendaftaran belum berhasil diproses. Silakan coba lagi.');
         return;
       }
-
-      const message = data?.error?.message || data?.message || 'Pendaftaran belum berhasil diproses.';
-      setErrorMsg(message);
+      setIsSuccess(true);
+    } catch {
+      setErrorMsg('Pendaftaran belum dapat dikonfirmasi. Periksa koneksi atau coba masuk dengan email Anda.');
+    } finally {
       setIsLoading(false);
-      return;
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Pendaftaran gagal. Coba beberapa saat lagi.';
-      if (!canUseLocalFallback) {
-        setErrorMsg(message);
-        setIsLoading(false);
-        return;
-      }
     }
-
-    // 2. Fallback localStore register hanya untuk development/offline demo
-    const localRes = registerParticipant({
-      name: name.trim(),
-      email: email.trim(),
-      phone: phoneNum.trim(),
-      password,
-    });
-
-    setIsLoading(false);
-
-    if (!localRes.success) {
-      setErrorMsg(localRes.message || 'Gagal mendaftar.');
-      return;
-    }
-
-    setIsSuccess(true);
   };
 
   return (
     <AccessLayout title="Belajar bersama, selangkah demi selangkah." description="Buat akun peserta untuk mengikuti program kajian, menyimpan catatan, dan melihat progres belajar Anda.">
       <SEOHead title="Pendaftaran Peserta Mandiri" description="Daftar dengan email atau Google di Portal Kajian Ustadz Abu Haidar As-Sundawy." />
-      <nav className="access-tabs" aria-label="Akses akun"><Link to="/login">Masuk</Link><Link to="/register" aria-current="page">Daftar akun</Link></nav>
+      <nav className="access-tabs" aria-label="Akses akun"><Link to={login}>Masuk</Link><Link to={accessPath('/register', params.get('redirect'))} aria-current="page">Daftar akun</Link></nav>
               {isSuccess ? (
                 <div className="py-8 text-center space-y-5">
                   <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
@@ -165,7 +143,7 @@ export function RegisterPage() {
                   <div className="pt-3">
                     <button
                       type="button"
-                      onClick={() => navigate('/login')}
+                      onClick={() => navigate(login)}
                       className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-input)] bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
                     >
                       Masuk ke portal <ArrowRight className="h-4 w-4" />
@@ -178,17 +156,17 @@ export function RegisterPage() {
                     <p className="text-sm font-semibold text-emerald-800">Selamat bergabung</p>
                     <h2 id="register-form-title" className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Buat akun peserta</h2>
                     <p className="mt-2 text-sm leading-6 text-slate-500">
-                      Sudah punya akun? <Link to="/login" className="font-bold text-emerald-800 hover:underline">Masuk</Link>.
+                      Sudah punya akun? <Link to={login} className="font-bold text-emerald-800 hover:underline">Masuk</Link>.
                     </p>
                   </div>
 
                   {errorMsg && (
-                    <div role="alert" className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                    <div role="alert" ref={errorRef} tabIndex={-1} className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                       {errorMsg}
                     </div>
                   )}
 
-                  <div className="mt-5"><GoogleLoginButton disabled={isLoading} onError={setErrorMsg} /><p className="mt-2 text-xs text-[var(--color-ink-2)]">Akun peserta dibuat saat pertama kali masuk dengan Google. Nomor telepon dapat dilengkapi di profil.</p></div>
+                  <div className="mt-5"><GoogleLoginButton disabled={isLoading} onError={setErrorMsg} /><p className="mt-2 text-xs text-[var(--color-ink-2)]">Akun peserta dibuat saat pertama kali masuk dengan Google.</p></div>
                   <div className="access-divider" aria-hidden="true">atau daftar dengan email</div>
                   <form onSubmit={handleSubmit} className="mt-4 space-y-4">
                     {/* Nama Lengkap */}
@@ -198,6 +176,8 @@ export function RegisterPage() {
                         <User className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                         <input
                           type="text"
+                          autoComplete="name"
+                          minLength={2}
                           required
                           value={name}
                           onChange={(e) => setName(e.target.value)}
@@ -214,6 +194,7 @@ export function RegisterPage() {
                         <Mail className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                         <input
                           type="email"
+                          autoComplete="email"
                           required
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
@@ -230,6 +211,7 @@ export function RegisterPage() {
                         <Phone className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                         <input
                           type="tel"
+                          autoComplete="tel"
                           required
                           value={phoneNum}
                           onChange={(e) => setPhoneNum(e.target.value)}
@@ -246,6 +228,7 @@ export function RegisterPage() {
                         <LockKeyhole className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                         <input
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
                           required
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
@@ -270,6 +253,7 @@ export function RegisterPage() {
                         <LockKeyhole className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                         <input
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
                           required
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
@@ -307,12 +291,13 @@ export function RegisterPage() {
                     <label className="flex items-start gap-3 pt-2 cursor-pointer">
                       <input
                         type="checkbox"
+                        required
                         checked={agreeTerms}
                         onChange={(e) => setAgreeTerms(e.target.checked)}
                         className="mt-1 h-4 w-4 rounded border-stone-300 accent-emerald-800"
                       />
                       <span className="text-xs leading-5 text-slate-600">
-                        Saya menyetujui <Link to="/terms" className="font-semibold text-emerald-800 hover:underline">ketentuan layanan</Link> dan <Link to="/privacy" className="font-semibold text-emerald-800 hover:underline">kebijakan privasi</Link> portal kajian.
+                        Saya menyetujui <Link to="/terms" target="_blank" className="font-semibold text-emerald-800 underline">ketentuan layanan</Link> dan <Link to="/privacy" target="_blank" className="font-semibold text-emerald-800 underline">kebijakan privasi</Link> portal kajian.
                       </span>
                     </label>
 

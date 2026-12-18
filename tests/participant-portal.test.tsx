@@ -102,6 +102,14 @@ describe('Participant portal experience', () => {
     expect(screen.queryByText('Pertemuan tak terbit')).toBeNull();
   });
 
+  it('menampilkan pengingat hanya untuk program yang diikuti dan pilihan yang aktif', async () => {
+    apiData.enrollments = [{ id: 'enrollment-1', userId: 'participant-1', status: 'active', programId: 'program-1' }];
+    localStorage.setItem('uah_participant_preferences_participant-1', JSON.stringify({ scheduleReminder: false, progressReminder: true }));
+    renderPortal('/dashboard', <DashboardPage />);
+    expect((await screen.findByRole('link', { name: /2 pertemuan belum selesai/i })).getAttribute('href')).toBe('/belajar/progres');
+    expect(screen.queryByRole('link', { name: /Kajian yang diikuti · Jadwal API/i })).toBeNull();
+  });
+
   it('membuka tab Catatan dari pintasan dashboard', async () => {
     render(<MemoryRouter initialEntries={['/dashboard']}><Routes>
       <Route path="/dashboard" element={<DashboardPage />} />

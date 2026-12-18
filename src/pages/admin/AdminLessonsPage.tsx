@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useList, useDelete } from '@refinedev/core';
 import { Plus, Edit2, Trash2, Search } from 'lucide-react';
 import { AdminLessonForm } from './AdminLessonForm';
+import { ErrorAlert } from '@/components/public/UIStates';
 import { getErrorMessage } from '../../lib/error-message';
 
 interface Lesson {
@@ -26,19 +27,18 @@ export function AdminLessonsPage() {
     resource: 'lessons',
     pagination: { mode: 'off' },
     sorters: [{ field: 'sequence', order: 'asc' }],
-    filters: searchTerm ? [{ field: 'title', operator: 'contains', value: searchTerm }] : [],
   });
   const refetch = listQuery?.refetch;
 
   const { mutate: deleteLesson, mutation: deleteMutation } = useDelete();
 
-  const lessons = listResult?.data || [];
+  const lessons = (listResult?.data || []).filter(item => item.title.toLowerCase().includes(searchTerm.trim().toLowerCase()));
   const isLoading = listQuery?.isLoading ?? false;
 
   const handleDelete = (id: string) => {
     if (deleteMutation.isPending) return;
     setDeleteError('');
-    if (window.confirm('Yakin ingin menghapus lesson ini? (Termasuk video dan markers terkait)')) {
+    if (window.confirm('Hapus pertemuan beserta video dan penanda waktu terkait?')) {
       deleteLesson({ resource: 'lessons', id }, { onSuccess: () => refetch(), onError: error => setDeleteError(getErrorMessage(error, 'Pertemuan gagal dihapus.')) });
     }
   };
@@ -58,7 +58,7 @@ export function AdminLessonsPage() {
             setEditingId(null);
             setIsFormOpen(true);
           }}
-          className="flex items-center gap-2 px-4 py-2 bg-emerald-900 text-slate-900 rounded-lg hover:bg-emerald-800 transition-colors"
+          className="flex items-center gap-2 px-4 py-2 bg-emerald-900 text-white rounded-lg hover:bg-emerald-800 transition-colors"
         >
           <Plus size={20} />
           <span>Tambah Materi Baru</span>
@@ -70,8 +70,9 @@ export function AdminLessonsPage() {
         <div className="flex-1 relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={20} />
           <input
-            type="text"
-            placeholder="Cari berdasarkan judul materi..."
+            type="search"
+            aria-label="Cari judul materi"
+            placeholder="Cari judul materi"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-10 pr-4 py-2 rounded-lg border border-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-900/20 focus:border-emerald-900"
@@ -79,6 +80,9 @@ export function AdminLessonsPage() {
         </div>
       </div>
 
+      {listQuery?.isError ? <ErrorAlert message="Daftar pertemuan belum dapat dimuat." onRetry={() => refetch()} /> :
+        !isLoading && searchTerm.trim() && !lessons.length ? <div className="text-center"><p role="status">Tidak ada judul yang cocok.</p>
+          <button className="portal-button mt-3" onClick={() => setSearchTerm('')}>Hapus pencarian</button></div> : <>
       {/* Table Desktop */}
       <div className="bg-white rounded-xl border border-stone-200 overflow-hidden hidden md:block">
         <div className="overflow-x-auto">
@@ -118,6 +122,7 @@ export function AdminLessonsPage() {
                       <div className="flex justify-end gap-2">
                         <button
                           onClick={() => handleEdit(lesson.id)}
+                          aria-label={`Edit ${lesson.title}`}
                           className="p-2 text-stone-400 hover:text-emerald-900 hover:bg-emerald-50 rounded-lg transition-colors"
                           title="Edit"
                         >
@@ -152,7 +157,7 @@ export function AdminLessonsPage() {
           lessons.map((lesson) => (
             <div key={lesson.id} className="bg-white p-4 rounded-xl border border-stone-200 space-y-3">
               <div className="flex justify-between items-start gap-2">
-                <h3 className="font-bold text-slate-900">{lesson.sequence}. {lesson.title}</h3>
+                <h2 className="font-bold text-slate-900">{lesson.sequence}. {lesson.title}</h2>
                 <span className={`inline-flex shrink-0 items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
                   lesson.status === 'published' ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-800'
                 }`}>
@@ -181,6 +186,7 @@ export function AdminLessonsPage() {
         )}
       </div>
 
+      </>}
       {/* Modal Form */}
       {isFormOpen && (
         <AdminLessonForm 

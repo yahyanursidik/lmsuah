@@ -1,21 +1,12 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
  * Hallmark · genre: modern-minimal · macrostructure: settings workbench · design-system: design.md · designed-as-app
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useOne, useUpdate } from '@refinedev/core';
 import { AlertTriangle, CheckCircle2, FileText, Globe2, LoaderCircle, Save, Settings2, ShieldCheck } from 'lucide-react';
 
-export interface SystemSettings {
-  id: 'general';
-  siteName: string;
-  supportEmail: string;
-  defaultTimezone: 'Asia/Jakarta' | 'Asia/Makassar' | 'Asia/Jayapura';
-  allowRegistration: boolean;
-  maintenanceMode: boolean;
-  showPublicSchedule: boolean;
-  allowPdfDownload: boolean;
-  updatedAt?: string;
-}
+import type { SystemSettings } from '@/lib/portal-settings';
+export type { SystemSettings } from '@/lib/portal-settings';
 
 const defaults: SystemSettings = {
   id: 'general', siteName: 'Portal Kajian UAH', supportEmail: '', defaultTimezone: 'Asia/Jakarta',
@@ -41,16 +32,22 @@ function ToggleRow({ label, description, checked, onChange, warning }: { label: 
 export function AdminSettingsPage() {
   const settingsQuery = useOne<SystemSettings>({ resource: 'settings', id: 'general' });
   const { mutate: updateSettings, mutation } = useUpdate<SystemSettings>();
-  const [form, setForm] = useState<SystemSettings>(defaults);
+  const [draft, setDraft] = useState<SystemSettings>();
+  const form = draft ?? { ...defaults, ...settingsQuery.result };
+  const unavailable = settingsQuery.query.isError || !settingsQuery.result;
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  useEffect(() => { if (settingsQuery.result) setForm({ ...defaults, ...settingsQuery.result }); }, [settingsQuery.result]);
+  const setForm = (value: SystemSettings) => {
+    setDraft(value);
+    setFeedback(null);
+  };
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
+    if (unavailable || mutation.isPending || !form.siteName.trim()) return;
     setFeedback(null);
     updateSettings({ resource: 'settings', id: 'general', values: form }, {
-      onSuccess: ({ data }) => { setForm({ ...defaults, ...data }); setFeedback({ type: 'success', message: 'Pengaturan sistem berhasil disimpan.' }); },
+      onSuccess: () => { setDraft(undefined); setFeedback({ type: 'success', message: 'Pengaturan sistem berhasil disimpan.' }); },
       onError: (error) => setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Pengaturan belum dapat disimpan.' }),
     });
   };
@@ -69,7 +66,7 @@ export function AdminSettingsPage() {
         </div>
         <button 
           type="submit" 
-          disabled={mutation.isPending || !form.siteName.trim()} 
+          disabled={unavailable || mutation.isPending || !draft || !form.siteName.trim()}
           className="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 transition-colors shadow-xs active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {mutation.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -77,7 +74,7 @@ export function AdminSettingsPage() {
         </button>
       </header>
 
-      {settingsQuery.query.isError && (
+      {unavailable && (
         <div role="alert" className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
           <div>
@@ -94,7 +91,8 @@ export function AdminSettingsPage() {
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
+      {draft && !feedback && <p role="status" className="text-sm text-amber-900">Ada perubahan yang belum disimpan.</p>}
+      {(!unavailable || draft) && <fieldset disabled={unavailable || mutation.isPending} className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
         <div className="space-y-5">
           <section className="rounded-xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-xs">
             <div className="flex items-start gap-3 border-b border-slate-100 pb-4">
@@ -151,12 +149,12 @@ export function AdminSettingsPage() {
             </div>
             <div className="mt-2">
               <ToggleRow label="Izinkan pendaftaran peserta" description="Peserta baru dapat membuat akun melalui halaman login dan onboarding." checked={form.allowRegistration} onChange={(checked) => setForm({ ...form, allowRegistration: checked })} />
-              <ToggleRow warning label="Mode pemeliharaan" description="Tandai portal sedang dalam pemeliharaan. Admin tetap dapat mengakses ruang kerja." checked={form.maintenanceMode} onChange={(checked) => setForm({ ...form, maintenanceMode: checked })} />
+              <ToggleRow warning label="Mode pemeliharaan" description="Tampilkan pemberitahuan pemeliharaan di halaman publik. Portal tetap bisa diakses." checked={form.maintenanceMode} onChange={(checked) => setForm({ ...form, maintenanceMode: checked })} />
             </div>
           </section>
         </div>
 
-        <aside className="space-y-5">
+        <aside aria-label="Kebijakan dan status konfigurasi" className="space-y-5">
           <section className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
             <div className="flex items-start gap-3 border-b border-slate-100 pb-4">
               <FileText className="mt-0.5 h-5 w-5 text-emerald-600" />
@@ -189,7 +187,7 @@ export function AdminSettingsPage() {
             </dl>
           </section>
         </aside>
-      </div>
+      </fieldset>}
     </form>
   );
 }

@@ -1,11 +1,15 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useDialog } from '@/components/ui/useDialog';
+import { agendaZones, validAgendaDate } from '@/lib/public-home';
+import { agendaDateText, agendaTimeText } from '@/lib/public-discovery';
 import { useList, useCreate, useUpdate, useDelete } from '@refinedev/core';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { LoadingSkeleton, EmptyState, ErrorAlert } from '@/components/public/UIStates';
 import { Plus, Edit3, Trash2, Calendar, RefreshCw, X, AlertTriangle, Search, ExternalLink } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import type { SystemSettings } from '@/lib/portal-settings';
 import { DataLoading } from '@/components/ui/DataLoading';
 import { getErrorMessage } from '@/lib/error-message';
 import { getStreamLinkMode, isSafeStreamUrl, streamUrlForMode, TARBIYAH_STREAMS_URL, type StreamLinkMode } from '../../../shared/schedule-stream';
@@ -34,13 +38,18 @@ interface VenueItem {
   name: string;
 }
 interface ProgramItem { id: string; title: string; status?: string }
-const today = new Date().toISOString().slice(0, 10);
+const today = (timeZone: string) => new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
+const weekday = (date: string) => validAgendaDate(date) ? agendaDateText(date).split(',')[0] : '';
 
 export function AdminSchedulesPage() {
+  const settings = useOutletContext<SystemSettings | undefined>();
+  const timezone: string = agendaZones.find(zone => zone.id === settings?.defaultTimezone)?.id || 'Asia/Jakarta';
   const [params] = useSearchParams();
   const programFilter = params.get('programId') || '';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (formError) errorRef.current?.focus(); }, [formError]);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const submitting = useRef(false);
   const [editingSchedule, setEditingSchedule] = useState<ScheduleItem | null>(null);
@@ -55,11 +64,10 @@ export function AdminSchedulesPage() {
     speaker: 'Ustadz Abu Haidar As-Sundawy',
     category: 'Fiqih',
     type: 'Rutin' as 'Rutin' | 'Tematik' | 'Special',
-    day: 'Sabtu',
-    date: today,
+    date: today(timezone),
     startTime: '09:00',
     endTime: '11:30',
-    timezone: 'Asia/Jakarta',
+    timezone,
     status: 'Rutin' as 'Rutin' | 'Dibatalkan' | 'Diundur' | 'Pindah Lokasi',
     statusReason: '',
     isLiveStream: true,
@@ -97,8 +105,11 @@ export function AdminSchedulesPage() {
   const isSaving = createMutation?.isPending || updateMutation?.isPending || deleteMutation?.isPending || false;
   const referencesLoading = venuesQuery.isLoading || programsQuery.isLoading;
   const referencesError = venuesQuery.isError || programsQuery.isError;
+  const [dirty, setDirty] = useState(false);
+  const { ref: dialogRef, close: closeDialog } = useDialog({ open: isModalOpen, pending: isSaving, dirty, onClose: () => setIsModalOpen(false) });
 
   const handleOpenCreateModal = () => {
+    setDirty(false);
     setFormError('');
     setStreamLinkMode('auto-streams');
     setEditingSchedule(null);
@@ -109,11 +120,10 @@ export function AdminSchedulesPage() {
       speaker: 'Ustadz Abu Haidar As-Sundawy',
       category: 'Fiqih',
       type: 'Rutin',
-      day: 'Sabtu',
-      date: today,
+      date: today(timezone),
       startTime: '09:00',
       endTime: '11:30',
-      timezone: 'Asia/Jakarta',
+      timezone,
       status: 'Rutin',
       statusReason: '',
       isLiveStream: true,
@@ -123,6 +133,7 @@ export function AdminSchedulesPage() {
   };
 
   const handleOpenEditModal = (sch: ScheduleItem) => {
+    setDirty(false);
     setFormError('');
     setStreamLinkMode(getStreamLinkMode(sch.streamUrl));
     setEditingSchedule(sch);
@@ -133,7 +144,6 @@ export function AdminSchedulesPage() {
       speaker: sch.speaker,
       category: sch.category || 'Fiqih',
       type: sch.type,
-      day: sch.day,
       date: sch.date,
       startTime: sch.startTime || '',
       endTime: sch.endTime || '',
@@ -154,10 +164,20 @@ export function AdminSchedulesPage() {
     const venueId = formData.venueId || venuesList[0]?.id;
     if (!venueId) return setFormError('Tambahkan lokasi majelis terlebih dahulu sebelum membuat jadwal.');
     if (!formData.title.trim()) return setFormError('Judul kajian wajib diisi.');
+    if (!formData.speaker.trim()) return setFormError('Nama pemateri wajib diisi.');
+    if (!validAgendaDate(formData.date)) return setFormError('Masukkan tanggal yang valid.');
+    if (formData.endTime && (!formData.startTime || formData.endTime <= formData.startTime)) {
+      return setFormError('Waktu selesai harus setelah waktu mulai pada hari yang sama.');
+    }
     const streamUrl = streamUrlForMode(streamLinkMode, formData.streamUrl);
     if (formData.isLiveStream && !isSafeStreamUrl(streamUrl)) return setFormError('Masukkan tautan siaran HTTP atau HTTPS yang valid.');
     submitting.current = true;
-    const values = { ...formData, streamUrl: isSafeStreamUrl(streamUrl) ? streamUrl : '', title: formData.title.trim(), venueId, programId: formData.programId || null };
+    const values = {
+      ...formData, venueId, programId: formData.programId || null,
+      day: weekday(formData.date), title: formData.title.trim(), speaker: formData.speaker.trim(),
+      statusReason: formData.status === 'Rutin' ? '' : formData.statusReason.trim(),
+      streamUrl: isSafeStreamUrl(streamUrl) ? streamUrl : '',
+    };
     const options = {
       onSuccess: () => {
         setIsModalOpen(false);
@@ -188,6 +208,7 @@ export function AdminSchedulesPage() {
   };
 
   const handleDelete = (id: string) => {
+    if (isSaving) return;
     if (confirm('Apakah Anda yakin ingin menghapus jadwal kajian ini?')) {
       deleteSchedule(
         {
@@ -230,7 +251,7 @@ export function AdminSchedulesPage() {
         <Button
           onClick={handleOpenCreateModal}
           size="sm"
-          className="bg-emerald-600 hover:bg-emerald-700 text-slate-900 min-h-[44px] px-4"
+          className="bg-emerald-700 hover:bg-emerald-800 text-white min-h-[44px] px-4"
         >
           <Plus className="h-4 w-4 mr-1.5" /> Tambah Jadwal Baru
         </Button>
@@ -272,6 +293,9 @@ export function AdminSchedulesPage() {
               message={getErrorMessage(schedulesQuery.error, 'Gagal mengambil data jadwal dari server.')}
               onRetry={() => refetch()}
             />
+          ) : !filteredSchedules.length && (query.trim() || statusFilter !== 'all') ? (
+            <EmptyState title="Tidak ada jadwal yang cocok" description="Gunakan kata kunci atau status lain."
+              actionText="Hapus filter" onAction={() => { setQuery(''); setStatusFilter('all'); }} />
           ) : filteredSchedules.length === 0 ? (
             <EmptyState
               title="Belum Ada Jadwal Kajian"
@@ -288,7 +312,7 @@ export function AdminSchedulesPage() {
                     <tr>
                       <th className="p-3">Judul Kajian</th>
                       <th className="p-3">Hari & Tanggal</th>
-                      <th className="p-3">Waktu (WIB)</th>
+                      <th className="p-3">Waktu</th>
                       <th className="p-3">Pemateri</th>
                       <th className="p-3">Status Agenda</th>
                       <th className="p-3 text-right">Aksi</th>
@@ -311,8 +335,8 @@ export function AdminSchedulesPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="p-3 text-slate-700">{sch.day}, {sch.date}</td>
-                        <td className="p-3 font-mono text-emerald-600">{sch.startTime} - {sch.endTime} WIB</td>
+                        <td className="p-3 text-slate-700">{agendaDateText(sch.date)}</td>
+                        <td className="p-3 tabular-nums text-emerald-800">{agendaTimeText(sch)}</td>
                         <td className="p-3 text-slate-700">{sch.speaker}</td>
                         <td className="p-3">{getStatusBadge(sch.status)}</td>
                         <td className="p-3 text-right space-x-2">
@@ -328,7 +352,9 @@ export function AdminSchedulesPage() {
                             size="sm"
                             variant="ghost"
                             onClick={() => handleDelete(sch.id)}
-                            className="text-red-400 hover:text-red-300 hover:bg-red-950/30"
+                            aria-label={`Hapus ${sch.title}`}
+                            disabled={isSaving}
+                            className="text-rose-700 hover:text-rose-900 hover:bg-rose-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -347,10 +373,10 @@ export function AdminSchedulesPage() {
                       <h3 className="font-bold text-slate-900 text-sm">{sch.title}</h3>
                       {getStatusBadge(sch.status)}
                     </div>
-                    <p className="text-xs text-slate-500">{sch.day}, {sch.date} • {sch.startTime}-{sch.endTime} WIB</p>
+                    <p className="text-xs text-slate-600">{agendaDateText(sch.date)} · {agendaTimeText(sch)}</p>
 
                     {sch.statusReason && (
-                      <div className="rounded-lg bg-amber-50/60 border border-amber-800/80 p-2.5 text-xs text-amber-200 flex items-start gap-2">
+                      <div className="rounded-lg bg-amber-50 border border-amber-300 p-2.5 text-xs text-amber-900 flex items-start gap-2">
                         <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                         <span><strong>Alasan Perubahan:</strong> {sch.statusReason}</span>
                       </div>
@@ -369,7 +395,9 @@ export function AdminSchedulesPage() {
                         size="sm"
                         variant="ghost"
                         onClick={() => handleDelete(sch.id)}
-                        className="text-red-400 min-h-[44px]"
+                        disabled={isSaving}
+                        aria-label={`Hapus ${sch.title}`}
+                        className="text-rose-700 min-h-[44px]"
                       >
                         Hapus
                       </Button>
@@ -385,19 +413,19 @@ export function AdminSchedulesPage() {
       {/* Modal Form Create/Edit */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 sm:p-6 overflow-y-auto backdrop-blur-sm">
-          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl my-auto relative flex flex-col max-h-[90vh]">
+          <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="schedule-heading" className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl my-auto relative flex flex-col max-h-[92dvh]">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 shrink-0">
-              <h3 className="text-lg font-bold text-slate-900">
+              <h3 id="schedule-heading" className="text-lg font-bold text-slate-900">
                 {editingSchedule ? 'Edit Jadwal Kajian' : 'Tambah Jadwal Baru'}
               </h3>
-              <button aria-label="Tutup formulir jadwal" disabled={isSaving} onClick={() => setIsModalOpen(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors">
+              <button aria-label="Tutup formulir jadwal" disabled={isSaving} onClick={closeDialog} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="overflow-y-auto px-6 py-6 custom-scrollbar">
-              <form id="schedule-form" aria-label="Formulir jadwal kajian" onSubmit={handleSubmit} aria-busy={isSaving} className="space-y-8">
-                {formError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{formError}</p>}
+            <div className="overflow-y-auto p-4 sm:p-6 custom-scrollbar">
+              <form id="schedule-form" aria-label="Formulir jadwal kajian" onChange={() => setDirty(true)} onSubmit={handleSubmit} aria-busy={isSaving} className="space-y-8">
+                {formError && <p role="alert" tabIndex={-1} ref={errorRef} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{formError}</p>}
                 {referencesLoading && <DataLoading compact label="Memuat pilihan lokasi dan program…" />}
                 {referencesError && <ErrorAlert message="Pilihan lokasi atau program gagal dimuat. Isian Anda tetap tersimpan di formulir." onRetry={() => { void venuesQuery.refetch(); void programsQuery.refetch(); }} />}
                 {!venuesQuery.isLoading && !venuesQuery.isError && venuesList.length === 0 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Belum ada lokasi majelis. <Link to="/admin/venues" className="underline">Tambahkan lokasi terlebih dahulu</Link>.</p>}
@@ -410,21 +438,21 @@ export function AdminSchedulesPage() {
                   </h4>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="sm:col-span-2 space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Judul Kajian <span className="text-rose-500">*</span></label>
-                      <input
+                      <label htmlFor="schedule-title" className="text-xs font-semibold text-slate-700">Judul kajian *</label>
+                      <input id="schedule-title"
                         type="text"
                         aria-label="Judul kajian"
                         required
                         value={formData.title}
                         onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
-                        placeholder="e.g. Kajian Rutin Syarah Bulughul Maram"
+                        placeholder="Contoh Kajian Rutin Bulughul Maram"
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none transition-shadow"
                       />
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Tipe Agenda <span className="text-rose-500">*</span></label>
-                      <select
+                      <label htmlFor="schedule-type" className="text-xs font-semibold text-slate-700">Tipe agenda *</label>
+                      <select id="schedule-type" required
                         value={formData.type}
                         onChange={(e) => setFormData((prev) => ({ ...prev, type: e.target.value as ScheduleItem['type'] }))}
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none transition-shadow"
@@ -436,25 +464,31 @@ export function AdminSchedulesPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Kategori Topik</label>
-                      <input
+                      <label htmlFor="schedule-category" className="text-xs font-semibold text-slate-700">Kategori topik</label>
+                      <input id="schedule-category"
                         type="text"
                         value={formData.category}
                         onChange={(e) => setFormData((prev) => ({ ...prev, category: e.target.value }))}
-                        placeholder="e.g. Fiqih / Aqidah"
+                        placeholder="Fiqih atau Aqidah"
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none transition-shadow"
                       />
                     </div>
 
                     <div className="sm:col-span-2 space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Program Terkait <span className="text-slate-400 font-normal">(opsional)</span></label>
-                      <select
+                      <label htmlFor="schedule-speaker" className="text-xs font-semibold text-slate-700">Pemateri *</label>
+                      <input id="schedule-speaker" required value={formData.speaker}
+                        onChange={event => setFormData({ ...formData, speaker: event.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm" />
+                    </div>
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <label htmlFor="schedule-program" className="text-xs font-semibold text-slate-700">Program terkait</label>
+                      <select id="schedule-program"
                         aria-label="Program terkait"
                         value={formData.programId}
                         onChange={(event) => setFormData((previous) => ({ ...previous, programId: event.target.value }))}
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none transition-shadow"
                       >
-                        <option value="">-- Agenda Umum (Bukan bagian program) --</option>
+                        <option value="">Agenda umum</option>
                         {programsList.map((program) => (
                           <option key={program.id} value={program.id}>{program.title}</option>
                         ))}
@@ -473,38 +507,24 @@ export function AdminSchedulesPage() {
                   </h4>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Tanggal <span className="text-rose-500">*</span></label>
-                      <input
+                      <label htmlFor="schedule-date" className="text-xs font-semibold text-slate-700">Tanggal *</label>
+                      <input id="schedule-date"
                         type="date"
                         required
                         value={formData.date}
-                        onChange={(e) => {
-                          const dateObj = new Date(e.target.value);
-                          const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-                          const dayName = (!isNaN(dateObj.getTime()) ? days[dateObj.getDay()] : formData.day) || formData.day;
-                          setFormData((prev) => ({ ...prev, date: e.target.value, day: dayName }));
-                        }}
+                        onChange={event => setFormData({ ...formData, date: event.target.value })}
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none transition-shadow"
                       />
                     </div>
                     
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Hari <span className="text-rose-500">*</span></label>
-                      <select
-                        required
-                        value={formData.day}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, day: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none transition-shadow"
-                      >
-                        {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'].map((h) => (
-                          <option key={h} value={h}>{h}</option>
-                        ))}
-                      </select>
+                      <label htmlFor="schedule-day" className="text-xs font-semibold text-slate-700">Hari</label>
+                      <input id="schedule-day" readOnly value={weekday(formData.date)} className="w-full rounded-lg bg-stone-100 px-3 py-2.5 text-sm" />
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Waktu Mulai (WIB)</label>
-                      <input
+                      <label htmlFor="schedule-start" className="text-xs font-semibold text-slate-700">Waktu mulai</label>
+                      <input id="schedule-start"
                         type="time"
                         value={formData.startTime}
                         onChange={(e) => setFormData((prev) => ({ ...prev, startTime: e.target.value }))}
@@ -513,8 +533,8 @@ export function AdminSchedulesPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Waktu Selesai (WIB)</label>
-                      <input
+                      <label htmlFor="schedule-end" className="text-xs font-semibold text-slate-700">Waktu selesai</label>
+                      <input id="schedule-end"
                         type="time"
                         value={formData.endTime}
                         onChange={(e) => setFormData((prev) => ({ ...prev, endTime: e.target.value }))}
@@ -523,8 +543,16 @@ export function AdminSchedulesPage() {
                     </div>
 
                     <div className="sm:col-span-2 space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Lokasi Majelis <span className="text-rose-500">*</span></label>
-                      <select
+                      <label htmlFor="schedule-timezone" className="text-xs font-semibold text-slate-700">Zona waktu</label>
+                      <select id="schedule-timezone" value={formData.timezone} onChange={event => setFormData({ ...formData, timezone: event.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm">
+                        {agendaZones.map(zone => <option key={zone.id} value={zone.id}>{zone.label} · {zone.id}</option>)}
+                        {!agendaZones.some(zone => zone.id === formData.timezone) && <option>{formData.timezone}</option>}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <label htmlFor="schedule-venue" className="text-xs font-semibold text-slate-700">Lokasi majelis *</label>
+                      <select id="schedule-venue"
                         required
                         aria-label="Lokasi majelis"
                         value={formData.venueId}
@@ -593,8 +621,8 @@ export function AdminSchedulesPage() {
                   </h4>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-700">Status Saat Ini</label>
-                      <select
+                      <label htmlFor="schedule-status" className="text-xs font-semibold text-slate-700">Status saat ini</label>
+                      <select id="schedule-status"
                         value={formData.status}
                         onChange={(e) =>
                           setFormData((prev) => ({
@@ -618,10 +646,10 @@ export function AdminSchedulesPage() {
 
                     {formData.status !== 'Rutin' && (
                       <div className="space-y-1.5 animate-in fade-in slide-in-from-top-2">
-                        <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                          Alasan Perubahan <span className="text-rose-500">*</span>
+                        <label htmlFor="schedule-reason" className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                          Alasan perubahan *
                         </label>
-                        <textarea
+                        <textarea id="schedule-reason"
                           rows={2}
                           required
                           value={formData.statusReason}
@@ -636,11 +664,11 @@ export function AdminSchedulesPage() {
               </form>
             </div>
             
-            <div className="flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4 shrink-0 bg-slate-50 rounded-b-2xl">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 p-3 sm:px-6 shrink-0 bg-slate-50 rounded-b-2xl">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsModalOpen(false)}
+                onClick={closeDialog}
                 disabled={isSaving}
                 className="text-slate-700 bg-white hover:bg-slate-50 min-h-[44px]"
               >
@@ -650,7 +678,7 @@ export function AdminSchedulesPage() {
                 type="submit"
                 form="schedule-form"
                 disabled={isSaving || referencesLoading || referencesError || venuesList.length === 0}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-[44px] px-6 font-semibold shadow-sm"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white min-h-[44px] px-3 font-semibold shadow-sm"
               >
                 {isSaving ? 'Menyimpan...' : (editingSchedule ? 'Simpan Perubahan' : 'Buat Jadwal')}
               </Button>

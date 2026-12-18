@@ -1,5 +1,6 @@
 import { signIn } from './auth-client';
 import { readJsonResponse } from './api-response';
+import { accessPath } from './access-path';
 
 export const GOOGLE_CALLBACK_PATH = '/auth/complete';
 
@@ -10,7 +11,7 @@ export function googleLoginError(code: string | null): string | null {
   return 'Login Google belum berhasil. Silakan coba lagi atau masuk dengan email dan password.';
 }
 
-export async function startGoogleLogin(): Promise<void> {
+export async function startGoogleLogin(redirect: string | null = null): Promise<void> {
   const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/auth/providers`, {
     credentials: 'include',
     signal: AbortSignal.timeout(15000),
@@ -21,8 +22,8 @@ export async function startGoogleLogin(): Promise<void> {
 
   const { data, error } = await signIn.social({
     provider: 'google',
-    callbackURL: new URL(GOOGLE_CALLBACK_PATH, window.location.origin).href,
-    errorCallbackURL: new URL('/login', window.location.origin).href,
+    callbackURL: new URL(accessPath(GOOGLE_CALLBACK_PATH, redirect), window.location.origin).href,
+    errorCallbackURL: new URL(accessPath('/login', redirect), window.location.origin).href,
     disableRedirect: true,
   }, { timeout: 15000 });
   if (error) throw new Error('Login Google belum berhasil dimulai. Silakan coba lagi.');

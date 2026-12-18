@@ -41,8 +41,12 @@ const action =
   "inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50";
 
 export function AdminProgramSetupPage() {
-  const uploading = useUploadsPending();
   const { id = "" } = useParams();
+  return <ProgramSetup key={id} id={id} />;
+}
+
+function ProgramSetup({ id }: { id: string }) {
+  const uploading = useUploadsPending();
   const revisionMode = useOutletContext<{ revisionMode: boolean } | undefined>()?.revisionMode;
   const [params, setParams] = useSearchParams();
   const step = Math.max(
@@ -64,27 +68,23 @@ export function AdminProgramSetupPage() {
     "publisher",
   ].includes(permissions || "");
   const { mutate: update, mutation } = useUpdate();
-  const [form, setForm] = useState({ title: "", slug: "", description: "", coverImage: "", category: "" });
-  const [dirty, setDirty] = useState(false);
   const [quizLesson, setQuizLesson] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     error: boolean;
     message: string;
   } | null>(null);
   const program = programQuery.result;
-  const baseRevision = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (program && !dirty) {
-      baseRevision.current = program.updatedAt;
-      setForm({
-        title: program.title,
-        slug: program.slug,
-        description: program.description || "",
-        coverImage: program.coverImage || "",
-        category: program.category || "",
-      });
-    }
-  }, [program, dirty]);
+  const saved = {
+    title: program?.title ?? "",
+    slug: program?.slug ?? "",
+    description: program?.description ?? "",
+    coverImage: program?.coverImage ?? "",
+    category: program?.category ?? "",
+    expectedUpdatedAt: program?.updatedAt,
+  };
+  const [draft, setForm] = useState<typeof saved | null>(null);
+  const form = draft ?? saved;
+  const dirty = draft !== null;
   useEffect(() => {
     heading.current?.focus();
   }, [step]);
@@ -116,7 +116,7 @@ export function AdminProgramSetupPage() {
         ))
     )
       return;
-    setDirty(false);
+    setForm(null);
     setFeedback(null);
     setParams({ step: steps[index]![0] });
   };
@@ -131,10 +131,10 @@ export function AdminProgramSetupPage() {
   const saveInformation = (event: React.FormEvent) => {
     event.preventDefault();
     update(
-      { resource: "programs", id, values: { ...form, expectedUpdatedAt: baseRevision.current } },
+      { resource: "programs", id, values: form },
       {
         onSuccess: () => {
-          setDirty(false);
+          setForm(null);
           refresh();
           setParams({ step: "content" });
         },
@@ -195,8 +195,8 @@ export function AdminProgramSetupPage() {
           onSubmit={saveInformation}
           className="space-y-5 rounded-xl border border-slate-200 bg-white p-5"
         >
-          <ImageUrlField value={form.coverImage} onChange={coverImage => { setDirty(true); setForm(previous => ({ ...previous, coverImage })); }} label="Sampul Program Kajian (opsional)" />
-          <ProgramCategoryField value={form.category} onChange={category => { setDirty(true); setForm(previous => ({ ...previous, category })); }} />
+          <ImageUrlField value={form.coverImage} onChange={coverImage => setForm(previous => ({ ...(previous ?? saved), coverImage }))} label="Sampul Program Kajian (opsional)" />
+          <ProgramCategoryField value={form.category} onChange={category => setForm({ ...form, category })} />
           <label className="block space-y-2 text-sm font-semibold">
             Judul *
             <input
@@ -205,7 +205,6 @@ export function AdminProgramSetupPage() {
               className={control}
               value={form.title}
               onChange={(event) => {
-                setDirty(true);
                 setForm({ ...form, title: event.target.value });
               }}
             />
@@ -219,7 +218,6 @@ export function AdminProgramSetupPage() {
               className={control}
               value={form.slug}
               onChange={(event) => {
-                setDirty(true);
                 setForm({ ...form, slug: event.target.value });
               }}
             />
@@ -237,7 +235,6 @@ export function AdminProgramSetupPage() {
               className={`${control} py-3`}
               value={form.description}
               onChange={(event) => {
-                setDirty(true);
                 setForm({ ...form, description: event.target.value });
               }}
             />

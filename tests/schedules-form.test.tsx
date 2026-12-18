@@ -77,6 +77,23 @@ describe('Schedule form submit regression', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ variables: expect.objectContaining({ streamUrl: manual ? streamUrl : TARBIYAH_STREAMS_URL }) })));
   });
 
+  it('menurunkan hari dari tanggal dan menolak jam selesai yang terlalu awal', async () => {
+    const { create } = mount();
+    const form = await openForm();
+    fireEvent.change(screen.getByLabelText(/^Tanggal/), { target: { value: '2028-02-01' } });
+    expect((screen.getByLabelText('Hari') as HTMLInputElement).value).toBe('Selasa');
+    fireEvent.change(screen.getByLabelText('Waktu selesai'), { target: { value: '08:00' } });
+    fireEvent.submit(form);
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Waktu selesai'));
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Waktu selesai'), { target: { value: '10:00' } });
+    fireEvent.change(screen.getByLabelText('Zona waktu'), { target: { value: 'Asia/Makassar' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ variables: expect.objectContaining({
+      timezone: 'Asia/Makassar', day: 'Selasa', date: '2028-02-01', endTime: '10:00',
+    }) })));
+  });
+
   it('submits an agenda with programId null and shows success', async () => {
     const { create, getList } = mount();
     fireEvent.submit(await openForm());

@@ -6,6 +6,17 @@ import { MaterialViewer } from '../src/components/material/MaterialViewer';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Material preview compatibility with revision snapshots', () => {
+  it('mengembalikan fokus setelah menutup PDF layar penuh dengan Escape', () => {
+    render(<MaterialViewer material={{ type: 'PDF', url: 'https://example.test/doc.pdf', filename: 'Buku' }} />);
+    const open = screen.getByRole('button', { name: 'Perbesar pratinjau PDF' });
+    open.focus();
+    fireEvent.click(open);
+    expect(screen.getByRole('dialog', { name: 'Pratinjau penuh Buku' })).toBeDefined();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
   it('explains private PDF authentication failures and retries before mounting the viewer', async () => {
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({ error: { message: 'Unauthorized' } }, { status: 401 }))
       .mockResolvedValueOnce(new Response('%PDF-1.7', { status: 206, headers: { 'content-type': 'application/pdf' } }));

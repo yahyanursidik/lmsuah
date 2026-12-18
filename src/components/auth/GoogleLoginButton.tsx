@@ -1,15 +1,17 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { LoaderCircle } from 'lucide-react';
 import { startGoogleLogin } from '../../lib/google-auth';
 
 export function GoogleLoginButton({ disabled = false, onError }: { disabled?: boolean; onError: (message: string) => void }) {
   const [pending, setPending] = useState(false);
+  const [params] = useSearchParams();
   const start = async () => {
     if (pending) return;
     setPending(true);
     onError('');
     try {
-      await startGoogleLogin();
+      await startGoogleLogin(params.get('redirect'));
     } catch (error) {
       onError(error instanceof Error && error.name !== 'TimeoutError' ? error.message : 'Login Google belum dapat dihubungi. Periksa koneksi dan coba lagi.');
       setPending(false);

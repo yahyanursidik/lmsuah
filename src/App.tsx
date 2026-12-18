@@ -1,7 +1,8 @@
 import { Refine, Authenticated } from '@refinedev/core';
 import { lazy } from 'react';
 import { RouteLoadingBoundary } from './components/ui/RouteLoadingBoundary';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { accessPath } from './lib/access-path';
 import { dataProvider } from './providers/dataProvider';
 import { authProvider } from './providers/authProvider';
 import { portalQueryClient } from './lib/query-client';
@@ -52,6 +53,11 @@ import { AuthCompletePage } from './pages/public/AuthCompletePage';
 
 const portalDataProvider = dataProvider();
 
+function SignInRedirect() {
+  const { pathname, search, hash } = useLocation();
+  return <Navigate to={accessPath('/login', pathname + search + hash)} replace />;
+}
+
 export function App() {
   return (
     <BrowserRouter>
@@ -76,7 +82,7 @@ export function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/auth/complete" element={<AuthCompletePage />} />
             <Route path="/register" element={<RegisterPage />} />
-            <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/onboarding" element={<Authenticated key="onboarding" fallback={<SignInRedirect />}><OnboardingPage /></Authenticated>} />
             <Route path="/programs" element={<ProgramsPage />} />
             <Route path="/programs/:id" element={<ProgramDetailPage />} />
             <Route path="/lessons/:id" element={<LessonDetailPage />} />
@@ -91,7 +97,7 @@ export function App() {
 
           {/* Participant Protected Routes */}
           <Route element={
-            <Authenticated key="participant" fallback={<Navigate to="/login" />}>
+            <Authenticated key="participant" fallback={<SignInRedirect />}>
               <ParticipantLayout />
             </Authenticated>
           }>
@@ -113,7 +119,7 @@ export function App() {
 
           {/* Admin Protected Routes */}
           <Route element={
-            <Authenticated key="admin" fallback={<Navigate to="/login" />}>
+            <Authenticated key="admin" fallback={<SignInRedirect />}>
               <AdminAccessGuard><AdminLayout /></AdminAccessGuard>
             </Authenticated>
           }>
@@ -136,7 +142,9 @@ export function App() {
           </Route>
 
           {/* 404 Route */}
-          <Route path="*" element={<NotFoundPage />} />
+          <Route element={<PublicLayout />}>
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
         </Routes></RouteLoadingBoundary>
         <GlobalNetworkIndicator />
       </Refine>

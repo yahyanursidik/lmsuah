@@ -27,34 +27,30 @@ export function getLearningBackup(userId: string): unknown {
 
 // Safe localStorage getters/setters
 function getItem<T>(key: string, defaultVal: T): T {
-  if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') {
-    return defaultVal;
-  }
   try {
     const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : defaultVal;
+    const data = raw ? JSON.parse(raw) : defaultVal;
+    return Array.isArray(defaultVal) && !Array.isArray(data) ? defaultVal : data;
   } catch {
     return defaultVal;
   }
 }
 
 function setItem<T>(key: string, val: T): void {
-  if (typeof window === 'undefined' || typeof window.localStorage?.setItem !== 'function') {
-    return;
-  }
   try {
     localStorage.setItem(key, JSON.stringify(val));
   } catch {
-    // Ignore storage errors
+    if (key === USER_NOTES_KEY || key === BOOKMARKS_KEY) {
+      throw new Error('Gagal menyimpan perubahan. Periksa izin dan ruang penyimpanan browser.');
+    }
   }
 }
 
 // ----------------------------------------------------
 // 1. ENROLLMENTS (Ikuti Kajian)
 // ----------------------------------------------------
-export function getUserEnrollments(userId: string): EnrollmentItem[] {
-  if (!userId) return [];
-  const all = getItem<EnrollmentItem[]>(ENROLLMENTS_KEY, [
+function allEnrollments() {
+  return getItem<EnrollmentItem[]>(ENROLLMENTS_KEY, [
     // Pre-enrolled demo data for demo participant
     {
       id: 'enr-1',
@@ -71,7 +67,10 @@ export function getUserEnrollments(userId: string): EnrollmentItem[] {
       enrolledAt: new Date(Date.now() - 3 * 86400000).toISOString(),
     },
   ]);
-  return all.filter((e) => e.userId === userId);
+}
+
+export function getUserEnrollments(userId: string): EnrollmentItem[] {
+  return userId ? allEnrollments().filter((e) => e.userId === userId) : [];
 }
 
 export function isEnrolled(userId: string, programId: string): boolean {
@@ -82,7 +81,7 @@ export function isEnrolled(userId: string, programId: string): boolean {
 
 export function toggleEnrollment(userId: string, programId: string): boolean {
   if (!userId || !programId) return false;
-  const all = getItem<EnrollmentItem[]>(ENROLLMENTS_KEY, []);
+  const all = allEnrollments();
   const index = all.findIndex((e) => e.userId === userId && e.programId === programId);
 
   if (index >= 0) {
@@ -108,9 +107,8 @@ export function toggleEnrollment(userId: string, programId: string): boolean {
 // ----------------------------------------------------
 // 2. LESSON PROGRESS (Progres Pertemuan)
 // ----------------------------------------------------
-export function getUserLessonProgress(userId: string): LessonProgressItem[] {
-  if (!userId) return [];
-  const all = getItem<LessonProgressItem[]>(LESSON_PROGRESS_KEY, [
+function allProgress() {
+  return getItem<LessonProgressItem[]>(LESSON_PROGRESS_KEY, [
     // Initial demo progress
     {
       id: 'prog-1',
@@ -122,7 +120,10 @@ export function getUserLessonProgress(userId: string): LessonProgressItem[] {
       updatedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
     },
   ]);
-  return all.filter((p) => p.userId === userId);
+}
+
+export function getUserLessonProgress(userId: string): LessonProgressItem[] {
+  return userId ? allProgress().filter((p) => p.userId === userId) : [];
 }
 
 export function getSingleLessonProgress(userId: string, lessonId: string): LessonProgressItem | undefined {
@@ -133,7 +134,7 @@ export function getSingleLessonProgress(userId: string, lessonId: string): Lesso
 
 export function saveLastPosition(userId: string, lessonId: string, seconds: number): void {
   if (!userId || !lessonId) return;
-  const all = getItem<LessonProgressItem[]>(LESSON_PROGRESS_KEY, []);
+  const all = allProgress();
   const index = all.findIndex((p) => p.userId === userId && p.lessonId === lessonId);
 
   if (index >= 0 && all[index]) {
@@ -162,7 +163,7 @@ export function saveLastPosition(userId: string, lessonId: string, seconds: numb
 
 export function toggleLessonCompletion(userId: string, lessonId: string): boolean {
   if (!userId || !lessonId) return false;
-  const all = getItem<LessonProgressItem[]>(LESSON_PROGRESS_KEY, []);
+  const all = allProgress();
   const index = all.findIndex((p) => p.userId === userId && p.lessonId === lessonId);
 
   let newState = true;
@@ -215,9 +216,8 @@ export function getProgramProgress(
 // ----------------------------------------------------
 // 3. USER NOTES (Catatan Privat Peserta)
 // ----------------------------------------------------
-export function getUserNotes(userId: string, lessonId?: string): UserNoteItem[] {
-  if (!userId) return [];
-  const all = getItem<UserNoteItem[]>(USER_NOTES_KEY, [
+function allNotes() {
+  return getItem<UserNoteItem[]>(USER_NOTES_KEY, [
     {
       id: 'note-1',
       userId: 'demo-peserta-1',
@@ -228,7 +228,11 @@ export function getUserNotes(userId: string, lessonId?: string): UserNoteItem[] 
       updatedAt: new Date(Date.now() - 86400000).toISOString(),
     },
   ]);
-  const userFiltered = all.filter((n) => n.userId === userId);
+}
+
+export function getUserNotes(userId: string, lessonId?: string): UserNoteItem[] {
+  if (!userId) return [];
+  const userFiltered = allNotes().filter((n) => n.userId === userId);
   if (lessonId) {
     return userFiltered.filter((n) => n.lessonId === lessonId);
   }
@@ -241,9 +245,9 @@ export function addNote(
   content: string,
   timestampSeconds?: number | null
 ): UserNoteItem {
-  const all = getItem<UserNoteItem[]>(USER_NOTES_KEY, []);
+  const all = allNotes();
   const newNote: UserNoteItem = {
-    id: `note-${Date.now()}`,
+    id: `note-${crypto.randomUUID()}`,
     userId,
     lessonId,
     timestampSeconds: timestampSeconds ?? null,
@@ -256,8 +260,18 @@ export function addNote(
   return newNote;
 }
 
+export function updateNote(userId: string, noteId: string, content: string) {
+  const notes = allNotes();
+  const note = notes.find(item => item.userId === userId && item.id === noteId);
+  if (!userId || !note || !content.trim()) return false;
+  note.content = content.trim();
+  note.updatedAt = new Date().toISOString();
+  setItem(USER_NOTES_KEY, notes);
+  return true;
+}
+
 export function deleteNote(userId: string, noteId: string): void {
-  const all = getItem<UserNoteItem[]>(USER_NOTES_KEY, []);
+  const all = allNotes();
   const filtered = all.filter((n) => !(n.id === noteId && n.userId === userId));
   setItem(USER_NOTES_KEY, filtered);
 }
@@ -265,9 +279,8 @@ export function deleteNote(userId: string, noteId: string): void {
 // ----------------------------------------------------
 // 4. BOOKMARKS (Markah Buku Privat)
 // ----------------------------------------------------
-export function getUserBookmarks(userId: string, resourceType?: 'program' | 'lesson'): BookmarkItem[] {
-  if (!userId) return [];
-  const all = getItem<BookmarkItem[]>(BOOKMARKS_KEY, [
+function allBookmarks() {
+  return getItem<BookmarkItem[]>(BOOKMARKS_KEY, [
     {
       id: 'bm-1',
       userId: 'demo-peserta-1',
@@ -276,7 +289,11 @@ export function getUserBookmarks(userId: string, resourceType?: 'program' | 'les
       createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
     },
   ]);
-  const userFiltered = all.filter((b) => b.userId === userId);
+}
+
+export function getUserBookmarks(userId: string, resourceType?: 'program' | 'lesson'): BookmarkItem[] {
+  if (!userId) return [];
+  const userFiltered = allBookmarks().filter((b) => b.userId === userId);
   if (resourceType) {
     return userFiltered.filter((b) => b.resourceType === resourceType);
   }
@@ -291,7 +308,7 @@ export function isBookmarked(userId: string, resourceType: 'program' | 'lesson',
 
 export function toggleBookmark(userId: string, resourceType: 'program' | 'lesson', resourceId: string): boolean {
   if (!userId || !resourceId) return false;
-  const all = getItem<BookmarkItem[]>(BOOKMARKS_KEY, []);
+  const all = allBookmarks();
   const index = all.findIndex((b) => b.userId === userId && b.resourceType === resourceType && b.resourceId === resourceId);
 
   if (index >= 0) {

@@ -7,6 +7,8 @@ import { SEOHead } from '../../components/public/SEOHead';
 import { AccessLayout } from '../../components/auth/AccessLayout';
 import { GoogleLoginButton } from '../../components/auth/GoogleLoginButton';
 import { googleLoginError } from '../../lib/google-auth';
+import { accessPath, returnPath } from '../../lib/access-path';
+import { usePublicAccess } from '@/lib/portal-settings';
 
 function getLoginError(error: unknown) {
   if (error instanceof Error) return error.message;
@@ -18,6 +20,9 @@ export function LoginPage() {
   const { mutate: login, isPending: isLoading } = useLogin();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const redirect = returnPath(params.get('redirect'));
+  const register = accessPath('/register', redirect);
+  const { registrationClosed } = usePublicAccess();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -29,9 +34,7 @@ export function LoginPage() {
     login(credentials, {
       onSuccess: (data) => {
         if (!data?.success) { setLoginError(getLoginError(data?.error)); return; }
-        const requested = params.get('redirect') || '';
-        const safeReturn = /^\/(programs|belajar|lessons?|dashboard)(\/|\?|$)/.test(requested) && !/[\\\r\n]/.test(requested) ? requested : '';
-        navigate(safeReturn || data.redirectTo || '/dashboard', { replace: true });
+        navigate(redirect || data.redirectTo || '/dashboard', { replace: true });
       },
       onError: (error: unknown) => setLoginError(getLoginError(error)),
     });
@@ -50,7 +53,7 @@ export function LoginPage() {
 
   return <AccessLayout title="Mari lanjutkan belajar bersama." description="Program kajian, materi pertemuan, dan catatan belajar Anda ada di sini. Masuk untuk melanjutkan dari pertemuan terakhir.">
     <SEOHead title="Masuk Portal Kajian" description="Masuk dengan email atau akun Google ke Portal Kajian Ustadz Abu Haidar As-Sundawy." />
-    <nav className="access-tabs" aria-label="Akses akun"><Link to="/login" aria-current="page">Masuk</Link><Link to="/register">Daftar akun</Link></nav>
+    {!registrationClosed && <nav className="access-tabs" aria-label="Akses akun"><Link to={accessPath('/login', redirect)} aria-current="page">Masuk</Link><Link to={register}>Daftar akun</Link></nav>}
     <h2>Masuk ke akun</h2>
     <p className="mt-2 mb-6 text-sm text-[var(--color-ink-2)]">Gunakan akun Google atau email yang sudah terdaftar.</p>
     <GoogleLoginButton disabled={isLoading} onError={setLoginError} />
@@ -80,7 +83,7 @@ export function LoginPage() {
         {isLoading ? 'Memeriksa akun…' : 'Masuk ke portal'}
       </button>
     </form>
-    <p className="mt-5 text-sm text-[var(--color-ink-2)]">Belum punya akun? <Link to="/register" className="font-semibold text-[var(--color-accent)] underline underline-offset-4">Daftar peserta</Link></p>
+    <p className="mt-5 text-sm text-[var(--color-ink-2)]">{registrationClosed ? 'Pendaftaran peserta baru sedang ditutup.' : <>Belum punya akun? <Link to={register} className="font-semibold text-[var(--color-accent)] underline underline-offset-4">Daftar peserta</Link></>}</p>
     {import.meta.env.DEV && <details className="mt-6 border-t border-[var(--color-rule)] pt-4">
       <summary className="min-h-11 cursor-pointer text-sm font-semibold">Mode demo pengembangan</summary>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">

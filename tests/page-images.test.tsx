@@ -87,7 +87,9 @@ describe("Image coverage across public, participant and admin pages", () => {
     expect(art.srcset).toContain("/majelis-ilmu-768.webp 768w");
     fireEvent.error(art);
     expect(art.hasAttribute("srcset")).toBe(false);
-    expect(art.getAttribute("src")).toBe("/majelis-ilmu.webp");
+    expect(art.getAttribute("src")).toBe("/majelis-ilmu-768.webp");
+    fireEvent.error(art);
+    expect(container.querySelector("img.home-art")?.getAttribute("src")).toBe("/majelis-ilmu.webp");
   });
   it.each([HomePage, ProgramsPage])(
     "uses a clear program placeholder without requesting absent covers in %s",

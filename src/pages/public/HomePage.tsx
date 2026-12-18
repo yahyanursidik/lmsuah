@@ -64,7 +64,7 @@ export function HomePage() {
     <div className="home-page">
       <SEOHead title="Beranda Majelis Ilmu" description="Pelajari kajian kitab dan temukan jadwal majelis Ustadz Abu Haidar As-Sundawy hafizhahullah." />
 
-      <HomeLead artwork={<AppImage {...homeArt} sources={homeArtSources} />}
+      <HomeLead artwork={<AppImage {...homeArt} sources={homeArtSources} fallbackSrc="/majelis-ilmu.webp" />}
         catalog={catalog} schedulePath={schedulePath} onSearch={searchPrograms}
         primaryPath={isAdmin ? '/admin' : isParticipant ? '/dashboard' : catalog}
         primaryLabel={isAdmin ? 'Buka portal admin' : isParticipant ? 'Lanjut belajar' : 'Jelajahi program'} />

@@ -47,12 +47,13 @@ export function HomePage() {
     sorters: [{ field: 'updatedAt', order: 'desc' }],
   });
   const { query: schedulesQuery, result: schedulesResult } = useList<ScheduleItem>({
-    resource: 'schedules', pagination: { mode: 'off' },
+    resource: 'schedules', pagination: { mode: 'server', currentPage: 1, pageSize: 2 },
+    filters: [{ field: 'preview', operator: 'eq', value: 'home' }],
     queryOptions: { enabled: !scheduleRestricted },
   });
   const { query: venuesQuery, result: venuesResult } = useList<Venue>({
-    resource: 'venues', pagination: { mode: 'off' },
-    filters: [{ field: 'status', operator: 'eq', value: 'active' }],
+    resource: 'venues', pagination: { mode: 'server', currentPage: 1, pageSize: 3 },
+    filters: [{ field: 'status', operator: 'eq', value: 'active' }, { field: 'preview', operator: 'eq', value: 'home' }],
   });
 
   const [featured, ...otherPrograms] = (programsResult?.data || []).slice(0, 4);

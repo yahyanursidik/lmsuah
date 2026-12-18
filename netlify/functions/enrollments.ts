@@ -9,6 +9,7 @@ import { validateBody, ValidationError } from './utils/validation.js';
 import { HttpError } from './utils/http-error.js';
 import { getOptionalAuth, isGuest, parseQueryParams } from './utils/contentHelper.js';
 import { ForbiddenError } from './middleware/auth.js';
+import { enrollmentDirectory, removeEnrollment } from './utils/admin-enrollments.js';
 
 const ALLOWED_FILTERS = ['programId', 'userId', 'status'];
 const ALLOWED_SORTS = ['enrolledAt'];
@@ -16,9 +17,15 @@ const ALLOWED_SORTS = ['enrolledAt'];
 const enrollmentsHandler = async (request: Request) => {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
-  if (!['GET', 'POST'].includes(method)) throw new HttpError(405, 'Method not allowed');
+  if (!['GET', 'POST', 'DELETE'].includes(method)) throw new HttpError(405, 'Method not allowed');
   const session = await getOptionalAuth(request);
   if (!session || isGuest(session)) throw new ForbiddenError('Masuk untuk mengelola pendaftaran.');
+  if (method === 'DELETE') {
+    const id = url.pathname.match(/^\/api\/enrollments\/([^/]+)$/)?.[1];
+    if (!id) throw new HttpError(400, 'Pilih satu pendaftaran yang akan dihapus.');
+    return removeEnrollment(request, session, id);
+  }
+  if (method === 'GET' && url.searchParams.get('directory') === '1') return enrollmentDirectory(url, session);
 
   if (method === 'POST') {
     const body = await validateBody(request, z.object({ programId: z.string().uuid(), status: z.enum(['active', 'dropped']) }));
@@ -69,7 +76,7 @@ const enrollmentsHandler = async (request: Request) => {
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     // Join with user to get name and email
-    const data = await db
+    const [data, totalCount] = await db.batch([db
       .select({
         id: enrollments.id,
         userId: enrollments.userId,
@@ -84,12 +91,11 @@ const enrollmentsHandler = async (request: Request) => {
       .where(whereClause)
       .orderBy(desc(enrollments.enrolledAt))
       .limit(query.limit)
-      .offset(query.offset);
-
-    const totalCount = await db
+      .offset(query.offset),
+    db
       .select({ count: count() })
       .from(enrollments)
-      .where(whereClause);
+      .where(whereClause)]);
 
     return {
       items: data,

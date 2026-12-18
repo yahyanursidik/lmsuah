@@ -5,7 +5,7 @@ import { startGoogleLogin } from '../lib/google-auth';
 import { readJsonResponse } from '../lib/api-response';
 import { clearRevisionDraftCache } from '../lib/revision-draft-cache';
 import { fetchWrapper } from './dataProvider';
-import { clearPortalQueryCache } from '../lib/query-client';
+import { accountQueryKey, clearAccountSnapshot, clearPortalQueryCache, portalQueryClient } from '../lib/query-client';
 
 const DEMO_STORAGE_KEY = 'lms_demo_user';
 
@@ -28,19 +28,15 @@ type AuthMePayload = {
 
 type WrappedAuthMePayload = AuthMePayload | { data?: AuthMePayload };
 
-let accountRequest: Promise<AuthMePayload> | undefined;
-
-/** Identity and permissions share one in-flight request, not separate HTTP calls. */
-export function loadAuthMe(): Promise<AuthMePayload> {
-  if (!accountRequest) {
-    const request = (async () => {
-      const response = await fetchWrapper(`${import.meta.env.VITE_API_URL || ''}/api/auth/me`);
+/** The route guard, permissions and sidebar mount in sequence. Reuse only their initial profile read. */
+export function loadAuthMe(fresh = false): Promise<AuthMePayload> {
+  return portalQueryClient.fetchQuery({
+    queryKey: accountQueryKey, retry: false, staleTime: fresh ? 0 : 3_000, gcTime: 5_000,
+    queryFn: async ({ signal }) => {
+      const response = await fetchWrapper(`${import.meta.env.VITE_API_URL || ''}/api/auth/me?optional=1`, { signal });
       return unwrapAuthMePayload(await readJsonResponse(response, '/api/auth/me'));
-    })();
-    accountRequest = request;
-    void request.finally(() => { if (accountRequest === request) accountRequest = undefined; }).catch(() => {});
-  }
-  return accountRequest;
+    },
+  });
 }
 
 export function isAdminRole(role?: string | null): boolean {
@@ -95,7 +91,6 @@ function removeStoredDemo(): void {
 
 export const authProvider: AuthProvider = {
   login: async ({ email, password, providerName }: LoginParams) => {
-    accountRequest = undefined;
     await clearPortalQueryCache();
     // 1. Social provider login (Google)
     if (providerName === 'google') {
@@ -168,6 +163,7 @@ export const authProvider: AuthProvider = {
         }
 
         removeStoredDemo();
+        clearAccountSnapshot();
 
         // We successfully logged in with real auth!
         try {
@@ -218,7 +214,6 @@ export const authProvider: AuthProvider = {
         return { success: false };
       }
     }
-    accountRequest = undefined;
     await clearPortalQueryCache();
     clearRevisionDraftCache();
     removeStoredDemo();
@@ -235,14 +230,15 @@ export const authProvider: AuthProvider = {
       return { authenticated: true };
     }
 
-    // 2. Check authClient session
     try {
-      const { data: session } = await authClient.getSession({ fetchOptions: { timeout: 20_000 } });
-      if (session) {
-        return { authenticated: true };
+      const account = await loadAuthMe(true);
+      if (account.roles?.length) return { authenticated: true };
+    } catch (cause) {
+      if ((cause as { statusCode?: number })?.statusCode !== 401) {
+        // Keep a valid session when the profile service is temporarily unavailable.
+        const response = await authClient.getSession({ fetchOptions: { timeout: 20_000 } }).catch(() => null);
+        if (response?.data?.session) return { authenticated: true };
       }
-    } catch {
-      // Ignore
     }
 
     return {
@@ -286,20 +282,17 @@ export const authProvider: AuthProvider = {
     }
 
     try {
-      {
-        const data = await loadAuthMe();
-        if (data.user) {
-          return {
-            id: data.user.authUserId || data.user.id,
-            name: data.user.name,
-            email: data.user.email,
-            avatar: data.user.avatarUrl,
-            role: primaryRole(data.roles),
-          };
-        }
+      const data = await loadAuthMe();
+      if (data.user) {
+        return {
+          id: data.user.authUserId || data.user.id,
+          name: data.user.name,
+          email: data.user.email,
+          avatar: data.user.avatarUrl,
+          role: primaryRole(data.roles),
+        };
       }
-
-      // Fallback
+      if (!data.roles?.length) return null;
       const { data: session } = await authClient.getSession();
       if (session?.user) {
         return {

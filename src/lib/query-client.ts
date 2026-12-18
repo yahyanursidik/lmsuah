@@ -19,6 +19,12 @@ export const portalQueryClient = new QueryClient({
   defaultOptions: { queries: portalQueryDefaults, mutations: { retry: false } },
 });
 
+export const accountQueryKey = ['portal-account'] as const;
+
+export function clearAccountSnapshot() {
+  portalQueryClient.removeQueries({ queryKey: accountQueryKey, exact: true });
+}
+
 /** Never reuse protected data after signing in or out of another account. */
 export async function clearPortalQueryCache() {
   await portalQueryClient.cancelQueries();

@@ -3,6 +3,8 @@ import type { Context } from '@netlify/functions';
 import * as lessons from '../netlify/functions/lessons';
 import * as enrollments from '../netlify/functions/enrollments';
 import * as quizzes from '../netlify/functions/quizzes';
+import me from '../netlify/functions/me';
+import authRouter from '../netlify/functions/auth';
 import { createHandler } from '../netlify/functions/middleware/handler';
 import { AuthError, ForbiddenError } from '../netlify/functions/middleware/auth';
 
@@ -21,6 +23,23 @@ beforeEach(() => {
 });
 
 describe('Modern Netlify function exports', () => {
+  it.each([me, authRouter])('returns an empty public identity while protecting the required profile', async serve => {
+    const optional = await serve(request('/api/auth/me?optional=1'), context);
+    expect(optional.status).toBe(200);
+    expect((await optional.json()).data).toEqual({ user: null, roles: [] });
+    expect(optional.headers.get('Cache-Control')).toContain('no-store');
+    expect((await serve(request('/api/auth/me'), context)).status).toBe(401);
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.select).not.toHaveBeenCalled();
+  });
+
+  it('still verifies a session cookie even on the optional identity endpoint', async () => {
+    const check = new Request('https://example.com/api/auth/me?optional=1', { headers: { cookie: 'session=expired' } });
+    expect((await me(check, context)).status).toBe(200);
+    expect(mocks.getSession).toHaveBeenCalledOnce();
+    expect(mocks.select).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['lessons', lessons], ['enrollments', enrollments], ['quizzes', quizzes],
   ] as const)('%s uses only the default handler and custom API paths', async (resource, module) => {

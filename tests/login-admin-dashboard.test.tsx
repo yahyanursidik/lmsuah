@@ -26,7 +26,12 @@ const dashboardProvider = {
     const items = (dataByResource[resource] ?? []).filter(item => !status || item.status === status);
     return { data: items.slice(0, pagination?.pageSize), total: items.length };
   }),
-  getOne: vi.fn(),
+  getOne: vi.fn(async () => ({ data: {
+    id: 'summary', programs: 2, lessons: 3, venues: 1, schedules: 1,
+    programDraftCount: 1, lessonDraftCount: 1,
+    draftPrograms: dataByResource.programs.filter(item => item.status === 'draft'),
+    draftLessons: dataByResource.lessons.filter(item => item.status === 'draft'),
+  } })),
   create: vi.fn(),
   update: vi.fn(),
   deleteOne: vi.fn(),
@@ -109,7 +114,8 @@ describe('Login and admin dashboard experience', () => {
     expect(metrics.getByRole('link', { name: '1 Lokasi aktif' })).toBeDefined();
     expect(screen.getByRole('link', { name: 'Materi Draft' }).getAttribute('href')).toBe('/admin/programs/p-2/curriculum?lesson=l-2');
     expect(screen.getByRole('link', { name: 'Semua program draft' }).getAttribute('href')).toBe('/admin/programs?status=draft');
-    expect(vi.mocked(dashboardProvider.getList).mock.calls.every(([options]) => options.pagination?.mode === 'server' && (options.pagination?.pageSize ?? 0) <= 3)).toBe(true);
+    expect(dashboardProvider.getList).not.toHaveBeenCalled();
+    expect(dashboardProvider.getOne).toHaveBeenCalledWith(expect.objectContaining({ resource: 'admin', id: 'summary' }));
     expect(screen.getByRole('link', { name: /Kelola program/i }).getAttribute('href')).toBe('/admin/programs');
     expect(screen.queryByText(/1,240 Jamaah/i)).toBeNull();
   });

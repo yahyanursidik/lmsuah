@@ -180,9 +180,9 @@ function MeetingCard({
             type="button"
             disabled={canPublishContent === false} onClick={onDelete}
             aria-label={`Hapus ${lesson.title}`}
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-400 hover:bg-rose-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            className="flex min-h-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold text-rose-800 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-500"
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="h-4 w-4" /> Hapus
           </button>
         </div>
       </div>
@@ -651,9 +651,9 @@ export function AdminCurriculumPage() {
                     type="button"
                     onClick={() => removeModule(chapter)}
                     disabled={canPublishContent === false} aria-label={`Hapus modul ${chapter.title}`}
-                    className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-400 hover:bg-rose-50/50"
+                    className="flex min-h-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold text-rose-800 hover:bg-rose-50"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" /> Hapus
                   </button>
                 </div>
               </header>

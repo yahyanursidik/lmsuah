@@ -6,6 +6,11 @@ import participants from '../netlify/functions/admin-participants';
 import roles from '../netlify/functions/admin-roles';
 import assign from '../netlify/functions/admin-role-assign';
 import settings from '../netlify/functions/settings';
+import enrollments from '../netlify/functions/enrollments';
+import summary from '../netlify/functions/admin-summary';
+import lessons from '../netlify/functions/lessons';
+import schedules from '../netlify/functions/schedules';
+import venues from '../netlify/functions/venues';
 
 const state = vi.hoisted(() => ({
   db: null as Awaited<ReturnType<typeof isolatedHttpDatabase>> | null,
@@ -94,4 +99,107 @@ it('menolak penyimpanan pengaturan lama jika ada perubahan admin lain', async ()
   await state.db!.client.exec("UPDATE system_settings SET updated_at=updated_at+interval '1 minute', site_name='Perubahan lain'");
   expect((await call(settings, 'PATCH', { ...current, siteName: 'Draf Lama' })).status).toBe(409);
   expect((await (await call(settings, 'GET')).json()).data.siteName).toBe('Perubahan lain');
+});
+
+it('menghapus satu akun kosong dan sesinya, serta melindungi diri sendiri, staf, dan akun yang berubah', async () => {
+  const { client } = state.db!;
+  const { participant } = (await (await call(participants, 'POST', { ...entry, action: 'create', email: 'hapus@example.test' })).json()).data;
+  const target = { userId: participant.id, email: 'hapus@example.test' };
+  await client.query("insert into session(id,expires_at,token,created_at,updated_at,user_id) values('uji',now(),'uji',now(),now(),$1)", [target.userId]);
+  expect((await call(participants, 'DELETE', { userId: 'admin-test', email: 'admin@contoh.test' })).status).toBe(403);
+  expect((await call(participants, 'DELETE', { ...target, email: 'lain@example.test' })).status).toBe(409);
+  await client.query("insert into user_roles(user_id,role_id) values($1,'administrator')", [target.userId]);
+  expect((await call(participants, 'DELETE', target)).status).toBe(403);
+  await client.query("delete from user_roles where user_id=$1 and role_id='administrator'", [target.userId]);
+  expect((await call(participants, 'DELETE', target)).status).toBe(200);
+  expect((await call(participants, 'DELETE', target)).status).toBe(404);
+  for (const [table, column] of [['"user"', 'id'], ['session', 'user_id'], ['account', 'user_id'], ['profiles', 'auth_user_id'], ['user_roles', 'user_id']]) {
+    expect((await client.query('select 1 from ' + table + ' where ' + column + '=$1', [target.userId])).rows).toHaveLength(0);
+  }
+});
+
+it('mencari di seluruh direktori, membatasi halaman, dan memisahkan penghapusan pendaftaran dari akun', async () => {
+  const { client } = state.db!;
+  await client.exec(`
+    insert into "user"(id,name,email,email_verified,created_at,updated_at)
+      select 'murid'||i,'Murid '||i,'murid'||i||'@example.test',false,now(),now() from generate_series(1,24) i;
+    insert into programs(title,slug) values ('Program contoh','daftar');
+    insert into user_roles(user_id,role_id) select id,'participant' from "user" where id like 'murid%';
+    insert into enrollments(user_id,program_id) select u.id,p.id from "user" u, programs p where u.id like 'murid%' and p.slug='daftar';
+  `);
+  const users = (await (await call(roles, 'GET', undefined, 'admin/roles?q=murid&role=participant&_page=2')).json()).data;
+  expect(users.matches).toBe(24);
+  expect(users.userRoles).toHaveLength(4);
+  const dir = (await (await call(enrollments, 'GET', undefined, 'enrollments?directory=1&q=Program%20contoh')).json()).data;
+  expect(dir.items).toHaveLength(20);
+  expect(dir.matches).toBe(24);
+  const [one, two, three] = dir.items;
+  const remove = (item: typeof one) => call(enrollments, 'DELETE',
+    { userId: item.userId, programId: item.programId, status: item.status }, 'enrollments/' + item.id);
+  expect((await call(participants, 'DELETE', { userId: one.userId, email: one.userEmail })).status).toBe(409);
+  expect((await remove({ ...one, userId: two.userId })).status).toBe(409);
+  await client.query("update enrollments set status='completed' where id=$1", [two.id]);
+  expect((await remove(two)).status).toBe(409);
+  await client.query("insert into lessons(program_id,title,slug,sequence) values($1,'Materi belajar','belajar',1)", [three.programId]);
+  await client.query("insert into lesson_progress(user_id,lesson_id) select $1,id from lessons where slug='belajar'", [three.userId]);
+  expect((await remove(three)).status).toBe(409);
+  expect((await remove(one)).status).toBe(200);
+  expect((await remove(one)).status).toBe(404);
+  expect((await client.query('select 1 from "user" where id=$1', [one.userId])).rows).toHaveLength(1);
+  expect((await client.query('select 1 from enrollments where program_id=$1', [one.programId])).rows).toHaveLength(23);
+});
+
+it('membatasi tiga draf terbaru dan menolak akses direktori, ringkasan serta hapus oleh peserta', async () => {
+  await state.db!.client.exec("insert into programs(title,slug,status) select 'Draf '||i,'draf-'||i,'draft' from generate_series(1,5) i");
+  const result = (await (await call(summary, 'GET', undefined, 'admin/summary')).json()).data;
+  expect(result.draftPrograms).toHaveLength(3);
+  expect(result.programDraftCount).toBeGreaterThanOrEqual(5);
+  const actor = state.actor;
+  try {
+    state.actor = { userId: 'external', roles: ['participant'] };
+    expect((await call(summary, 'GET', undefined, 'admin/summary')).status).toBe(403);
+    expect((await call(enrollments, 'GET', undefined, 'enrollments?directory=1')).status).toBe(403);
+    expect((await call(enrollments, 'DELETE', {}, 'enrollments/' + crypto.randomUUID())).status).toBe(403);
+    expect((await call(participants, 'DELETE', { userId: 'admin-test', email: 'admin@contoh.test' })).status).toBe(403);
+  } finally { state.actor = actor; }
+});
+
+it('menghapus kuis kosong beserta soal dan pilihan, menolak versi lama dan kuis yang pernah dimulai', async () => {
+  const { client } = state.db!;
+  await client.exec(`
+    insert into programs(title,slug) values ('Uji kuis','ujikuis');
+    insert into lessons(program_id,title,slug,sequence) select id, 'Uji kuis','ujikuis',1 from programs where slug='ujikuis';
+    insert into quizzes(lesson_id,title) select id,'Tes' from lessons where slug='ujikuis';
+    insert into questions(quiz_id,type,text) select id,'true_false','Contoh' from quizzes where title='Tes';
+    insert into question_options(question_id,text,is_correct) select id,'Ya',true from questions where text='Contoh';
+  `);
+  const { id, lesson, stamp } = (await client.query<{ id: string; lesson: string; stamp: string }>(
+    "select q.id, l.id as lesson, floor(extract(epoch from l.updated_at)*1000)::text as stamp from quizzes q join lessons l on l.id=q.lesson_id where l.slug='ujikuis'"
+  )).rows[0];
+  const remove = (revision: number) => call(lessons, 'PATCH',
+    { removeQuizId: id, expectedUpdatedAt: new Date(revision).toISOString() }, 'lessons/' + lesson);
+  expect((await remove(0)).status).toBe(409);
+  await client.query("insert into quiz_attempts(quiz_id,user_id) values($1,'external')", [id]);
+  expect((await remove(Number(stamp))).status).toBe(409);
+  expect((await client.query("select 1 from question_options where text='Ya'")).rows).toHaveLength(1);
+  await client.query("delete from quiz_attempts where quiz_id=$1", [id]);
+  expect((await remove(Number(stamp))).status).toBe(200);
+  expect((await client.query("select 1 from quizzes where id=$1", [id])).rows).toHaveLength(0);
+  expect((await client.query("select 1 from question_options where text='Ya'")).rows).toHaveLength(0);
+  expect((await client.query("select 1 from lessons where id=$1", [lesson])).rows).toHaveLength(1);
+});
+
+it('memilih dua agenda terdekat dan tiga lokasi aktif tanpa mengunduh deskripsi panjang', async () => {
+  await state.db!.client.exec(`
+    insert into venues(slug,name,city,address,description) select 'lokasi'||i,'Masjid '||i,'Bandung','Jalan',repeat('a',1000) from generate_series(1,5) i;
+    insert into schedules(venue_id,title,speaker,day,date,start_time,status)
+      select id, 'Agenda '||i,'Ustadz','Senin','2099-01-0'||i,'08:00',case when i=1 then 'Dibatalkan' else 'Rutin' end
+      from venues,generate_series(1,4) i where slug='lokasi5';
+  `);
+  const preview = (await (await call(schedules, 'GET', undefined, 'schedules?preview=home')).json()).data;
+  expect(preview.items.map((item: { title: string }) => item.title)).toEqual(['Agenda 2', 'Agenda 3']);
+  expect(preview.items[0].venueName).toBe('Masjid 5');
+  const places = (await (await call(venues, 'GET', undefined, 'venues?preview=home')).json()).data;
+  expect(places.items).toHaveLength(3);
+  expect(places.items[0]).not.toHaveProperty('description');
 });

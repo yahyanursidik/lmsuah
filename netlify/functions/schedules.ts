@@ -2,8 +2,9 @@ import type { Config } from '@netlify/functions';
 import { isSafeStreamUrl, resolveStreamUrl } from '../../shared/schedule-stream.js';
 import { createHandler } from './middleware/handler.js';
 import { db } from './utils/db.js';
-import { schedules } from './db/schema/index.js';
-import { eq, and, asc, desc, count, sql } from 'drizzle-orm';
+import { schedules, venues } from './db/schema/index.js';
+import { eq, and, asc, desc, count, sql, gte, notInArray } from 'drizzle-orm';
+import { getUpcomingAgenda } from '../../shared/upcoming-agenda.js';
 import { z } from 'zod';
 import { validateBody } from './utils/validation.js';
 import { isPublicScheduleAllowed } from './utils/portal-policy.js';
@@ -77,6 +78,19 @@ const schedulesHandler = async (request: Request) => {
       return item;
     }
 
+    if (url.searchParams.get('preview') === 'home') {
+      const now = new Date();
+      const todayWib = new Date(now.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
+      const rows = await db.select({
+        id: schedules.id, title: schedules.title, date: schedules.date, status: schedules.status,
+        startTime: schedules.startTime, endTime: schedules.endTime, timezone: schedules.timezone,
+        isLiveStream: schedules.isLiveStream, streamUrl: schedules.streamUrl,
+        venueId: schedules.venueId, venueName: venues.name,
+      }).from(schedules).leftJoin(venues, and(eq(schedules.venueId, venues.id), eq(venues.status, 'active')))
+        .where(and(gte(schedules.date, todayWib), notInArray(schedules.status, ['Dibatalkan', 'Diundur'])));
+      const items = getUpcomingAgenda(rows, now).slice(0, 2);
+      return { items, total: items.length, page: 1, limit: 2 };
+    }
     const query = parseQueryParams(url, ALLOWED_FILTERS, ALLOWED_SORTS);
 
     const conditions = [];

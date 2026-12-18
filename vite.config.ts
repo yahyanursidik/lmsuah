@@ -16,11 +16,11 @@ interface LocalFunctionModule {
 function netlifyFunctionsPlugin(): Plugin {
   const functionPathMap: Record<string, string> = {
     '/api/admin/roles': 'admin-roles',
+    '/api/admin/summary': 'admin-summary',
     '/api/admin/roles/assign': 'admin-role-assign',
     '/api/privacy/consent': 'consent',
     '/api/auth/register': 'auth-register',
     '/api/admin/participants': 'admin-participants',
-    '/api/auth/me': 'me',
   };
 
   return {

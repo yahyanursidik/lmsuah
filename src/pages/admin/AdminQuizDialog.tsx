@@ -31,6 +31,7 @@ interface QuizQuestion {
   options: Array<{ id?: string; text: string; isCorrect: boolean }>;
 }
 export interface LessonQuiz {
+  id?: string;
   hasAttempts?: boolean;
   title: string;
   description: string;
@@ -227,6 +228,7 @@ export function AdminQuizDialog({
   const lessonQuery = useOne<LessonRecord>({
     resource: "lessons",
     id: lessonId,
+    queryOptions: { placeholderData: undefined },
   });
   const { mutate: updateLesson, mutation } = useUpdate();
   const {
@@ -248,6 +250,20 @@ export function AdminQuizDialog({
   });
   const enabled = useWatch({ control, name: "enabled" });
   const baseRevision = useRef<string | undefined>(undefined);
+  const storedQuiz = lessonQuery.result?.quiz;
+  const canDelete = canPublishContent === true && storedQuiz?.id && !storedQuiz.hasAttempts;
+  const deleteQuiz = () => {
+    if (!canDelete || !storedQuiz?.id || !baseRevision.current || mutation.isPending) return;
+    if (!window.confirm('Hapus kuis “' + storedQuiz.title + '” beserta soal dan pilihannya secara permanen? Materi pertemuan tetap tersimpan.')) return;
+    setFeedback(null);
+    updateLesson({
+      resource: 'lessons', id: lessonId,
+      values: { removeQuizId: storedQuiz.id, expectedUpdatedAt: baseRevision.current },
+    }, {
+      onSuccess: () => { onSuccess(); closeParent(); },
+      onError: error => setFeedback(getError(error)),
+    });
+  };
 
   useEffect(() => {
     if (lessonQuery.result && !isDirty) {
@@ -365,7 +381,7 @@ export function AdminQuizDialog({
             {feedback && (
               <div
                 ref={errorRef} tabIndex={-1} role="alert"
-                className="mb-4 flex items-start gap-2 rounded-lg border border-rose-800 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
+                className="mb-4 flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 {feedback}
@@ -490,6 +506,10 @@ export function AdminQuizDialog({
               </div>
             )}
             <footer className="mt-6 flex flex-col-reverse gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
+              {canDelete && <button type="button" onClick={deleteQuiz} disabled={mutation.isPending || !lessonQuery.result?.updatedAt}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-rose-200 px-3 text-sm font-semibold text-rose-800 hover:bg-rose-50 sm:mr-auto">
+                <Trash2 size={16} aria-hidden/>Hapus kuis
+              </button>}
               <button
                 type="button"
                 onClick={onClose}

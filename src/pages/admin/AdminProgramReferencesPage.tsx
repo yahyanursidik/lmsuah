@@ -6,6 +6,8 @@ import { useOutletContext, useParams } from "react-router-dom";
 import { useDialog } from "../../components/ui/useDialog";
 import { ErrorAlert } from "../../components/public/UIStates";
 import { ProgramRevisionNotice } from '../../components/ui/ProgramRevisionNotice';
+import { Trash2 } from 'lucide-react';
+import { AdminDeleteDialog } from './components/AdminDeleteDialog';
 
 interface Book {
   id: string;
@@ -81,6 +83,14 @@ export function AdminProgramReferencesPage() {
   const { mutate: create, mutation: createMutation } = useCreate();
   const { mutate: update, mutation: updateMutation } = useUpdate();
   const [form, setForm] = useState<Form | null>(null);
+  const [deleting, setDeleting] = useState<{ resource: 'books' | 'series'; id: string; title: string } | null>(null);
+  const removeButton = (resource: 'books' | 'series', item: Book | Series) => {
+    const label = resource === 'books' ? 'Hapus kitab' : 'Hapus seri';
+    return publisher && canPublishContent !== false && (resource !== 'series' || !locked) &&
+      <button type="button" aria-label={label + ' ' + item.title}
+        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-rose-200 px-3 text-sm font-semibold text-rose-800 hover:bg-rose-50"
+        onClick={() => setDeleting({ resource, id: item.id, title: item.title })}><Trash2 size={16} aria-hidden/>{label}</button>;
+  };
   const [initial, setInitial] = useState("");
   const [manualSlug, setManualSlug] = useState(false);
   const [search, setSearch] = useState("");
@@ -227,9 +237,12 @@ export function AdminProgramReferencesPage() {
                   </p>
                 )}
               </div>
-              <button className={button} disabled={locked || (!publisher && series.status !== 'draft')} onClick={() => edit("series", series)}>
-                Edit seri
-              </button>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <button className={button} disabled={locked || (!publisher && series.status !== 'draft')} onClick={() => edit("series", series)}>
+                  Edit seri
+                </button>
+                {removeButton('series', series)}
+              </div>
             </div>
             <ul className="mt-4 space-y-2 border-t border-slate-200 pt-4">
               {series.books.map((book) => (
@@ -283,7 +296,7 @@ export function AdminProgramReferencesPage() {
           {visibleBooks.map((book) => (
               <li
                 key={book.id}
-                className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3"
+                className="flex flex-col items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:flex-row"
               >
                 <div className="min-w-0">
                   <p className="break-words text-sm font-semibold">
@@ -294,13 +307,27 @@ export function AdminProgramReferencesPage() {
                     {statuses[book.status] || book.status}
                   </p>
                 </div>
-                <button className={button} disabled={canWriteContent === false || (!publisher && book.status !== 'draft')} onClick={() => edit("book", book)}>
-                  Edit
-                </button>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <button className={button} disabled={canWriteContent === false || (!publisher && book.status !== 'draft')} onClick={() => edit("book", book)}>
+                    Edit
+                  </button>
+                  {removeButton('books', book)}
+                </div>
               </li>
             ))}
         </ul>
       </section>
+      {deleting && <AdminDeleteDialog title={deleting.resource === 'books' ? 'Hapus kitab dari katalog?' : 'Hapus seri?'}
+        name={deleting.title} url={'/api/' + deleting.resource + '/' + encodeURIComponent(deleting.id)}
+        onClose={() => setDeleting(null)} onDeleted={() => {
+          setFeedback({ error: false, message: deleting.title + ' telah dihapus.' });
+          setDeleting(null);
+          refresh();
+        }}>
+        {deleting.resource === 'books'
+          ? <p>Kitab akan dihapus permanen dari katalog bersama. Kitab yang masih dipakai oleh seri atau modul dilindungi.</p>
+          : <p>Seri dan tautannya ke kitab akan dihapus permanen. Semua kitab tetap tersedia di katalog bersama.</p>}
+      </AdminDeleteDialog>}
       {form && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center bg-white/85 sm:items-center sm:p-4">
           <div

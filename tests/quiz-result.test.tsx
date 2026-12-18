@@ -9,6 +9,51 @@ const quiz = { id: 'quiz-1', title: 'Evaluasi Tauhid', passingScore: 70, maxAtte
 beforeEach(() => { request.mockReset(); sessionStorage.clear(); });
 
 describe('Participant quiz history and explanations', () => {
+  it('blocks new attempts when history fails, then recovers and enforces the limit', async () => {
+    request.mockResolvedValueOnce(Response.json({ data: quiz }))
+      .mockRejectedValueOnce(new Error('Riwayat terputus'))
+      .mockResolvedValueOnce(Response.json({ data: quiz }))
+      .mockResolvedValueOnce(Response.json({ data: { items: [{ id: 'done', status: 'submitted', score: 90 }] } }));
+    render(<QuizComponent quizId="quiz-1" />);
+    expect(await screen.findByText('Riwayat terputus')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Mulai/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    expect(await screen.findByText(/Batas percobaan tercapai/)).toBeDefined();
+    expect((screen.getByRole('button', { name: /Mulai/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Lihat hasil 90%' })).toBeDefined();
+    expect(request.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
+  it('ignores stale questions and options in a tab draft and focuses the missing answer', async () => {
+    sessionStorage.setItem('quiz-answers:active', JSON.stringify({ q1: 'removed', obsolete: 'o2' }));
+    request.mockResolvedValueOnce(Response.json({ data: quiz }))
+      .mockResolvedValueOnce(Response.json({ data: { items: [{ id: 'active', status: 'in_progress' }] } }));
+    render(<QuizComponent quizId="quiz-1" />);
+    expect(await screen.findByText('0 dari 1 soal dijawab')).toBeDefined();
+    const send = screen.getByRole('button', { name: 'Kirim jawaban' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Ke soal/ }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Opsi A' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Opsi B' }));
+    expect(send.disabled).toBe(false);
+    expect(JSON.parse(sessionStorage.getItem('quiz-answers:active')!)).toEqual({ q1: 'o2' });
+  });
+
+  it('can retry the initial result without opening or creating a different attempt', async () => {
+    const attempts = { items: [{ id: 'prior', status: 'submitted', score: 60 }] };
+    request.mockResolvedValueOnce(Response.json({ data: quiz }))
+      .mockResolvedValueOnce(Response.json({ data: attempts }))
+      .mockRejectedValueOnce(new Error('Belum terhubung'))
+      .mockResolvedValueOnce(Response.json({ data: quiz }))
+      .mockResolvedValueOnce(Response.json({ data: attempts }))
+      .mockResolvedValueOnce(Response.json({ data: { ...attempts.items[0], passed: false } }));
+    render(<QuizComponent quizId="quiz-1" historyContext initialAttemptId="prior" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Coba lagi' }));
+    expect(await screen.findByText('Hasil Evaluasi')).toBeDefined();
+    expect(screen.getByText('60%')).toBeDefined();
+    expect(request.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
   it('opens a previous result without creating another attempt', async () => {
     request.mockImplementation(async url => {
       if (String(url).endsWith('/attempts')) return Response.json({ data: { items: [{ id: 'attempt-1', status: 'submitted', score: 80 }] } });

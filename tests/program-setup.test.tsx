@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { programReadiness } from '../shared/program-readiness';
-import { parseMarkerLines } from '../shared/lesson-markers';
+import { formatMarkerTime, parseMarkerLines } from '../shared/lesson-markers';
 import { AdminProgramSetupPage } from '../src/pages/admin/AdminProgramSetupPage';
 
 const fixtures = vi.hoisted(() => ({
@@ -72,5 +72,8 @@ describe('Program setup and readiness', () => {
   it('parses video markers and rejects invalid timestamps', () => {
     expect(parseMarkerLines('05:20 | Pembahasan\n00:00 | Pembukaan')).toEqual([{ timestamp: 0, title: 'Pembukaan' }, { timestamp: 320, title: 'Pembahasan' }]);
     expect(() => parseMarkerLines('12:99 | Salah')).toThrow();
+    for (const timestamp of [0, 59, 3600, 60121, 604800]) {
+      expect(parseMarkerLines(formatMarkerTime(timestamp) + ' | Bab 1')[0]?.timestamp).toBe(timestamp);
+    }
   });
 });

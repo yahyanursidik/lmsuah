@@ -27,13 +27,13 @@ const scheduleFields = z.object({
   programId: z.preprocess(value => value === '' ? null : value, z.string().uuid('Program terkait tidak valid').nullable().optional()),
   venueId: z.string().uuid('Pilih lokasi majelis yang valid'),
   title: z.string().trim().min(1, 'Judul kajian wajib diisi'),
-  speaker: z.string().min(1),
+  speaker: z.string().trim().min(1, 'Pemateri wajib diisi'),
   category: z.string().optional(),
   type: z.enum(['Rutin', 'Tematik', 'Special']),
   day: z.string().min(1),
-  date: z.string().min(1),
-  startTime: z.string().optional(),
-  endTime: z.string().optional(),
+  date: z.iso.date('Tanggal agenda tidak valid.'),
+  startTime: z.union([z.literal(''), z.iso.time({ precision: -1 })]).optional(),
+  endTime: z.union([z.literal(''), z.iso.time({ precision: -1 })]).optional(),
   timezone: z.string(),
   status: z.enum(['Rutin', 'Dibatalkan', 'Diundur', 'Pindah Lokasi']),
   statusReason: z.string().optional(),
@@ -49,6 +49,10 @@ const scheduleSchema = scheduleFields.extend({
   isLiveStream: scheduleFields.shape.isLiveStream.default(false),
 });
 const scheduleUpdateSchema = scheduleFields.partial();
+
+function checkTimes(start?: string | null, end?: string | null) {
+  if (end && (!start || end <= start)) throw new HttpError(400, 'Waktu selesai harus setelah waktu mulai pada hari yang sama.');
+}
 
 const schedulesHandler = async (request: Request) => {
   const url = new URL(request.url);
@@ -138,6 +142,7 @@ const schedulesHandler = async (request: Request) => {
   if (method === 'POST') {
     const body = await validateBody(request, scheduleSchema);
     const authSession = requireContentCreateAccess(session);
+    checkTimes(body.startTime, body.endTime);
 
     const [newSchedule] = await db
       .insert(schedules)
@@ -183,6 +188,9 @@ const schedulesHandler = async (request: Request) => {
     }
 
     const authSession = requireContentUpdateAccess(session);
+    if (body.startTime !== undefined || body.endTime !== undefined) {
+      checkTimes(body.startTime ?? existing[0].startTime, body.endTime ?? existing[0].endTime);
+    }
 
     const [updatedSchedule] = await db
       .update(schedules)

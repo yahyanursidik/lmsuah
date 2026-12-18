@@ -5,7 +5,8 @@ import { SEOHead } from '../../components/public/SEOHead';
 import { LoaderCircle } from 'lucide-react';
 import { authClient } from '../../lib/auth-client';
 import { readJsonResponse } from '../../lib/api-response';
-import { hasAdminRole, unwrapAuthMePayload } from '../../providers/authProvider';
+import { managementRole } from '../../lib/management-role';
+import { unwrapAuthMePayload } from '../../providers/authProvider';
 import { AccessLayout } from '../../components/auth/AccessLayout';
 
 export function AuthCompletePage() {
@@ -29,7 +30,7 @@ export function AuthCompletePage() {
         const account = unwrapAuthMePayload(await readJsonResponse(response, '/api/auth/me'));
         if (!account.user || !account.roles?.length) throw new Error('Profil akun belum siap. Silakan coba lagi.');
         if (controller.signal.aborted) return;
-        navigate(redirect || (hasAdminRole(account.roles) ? '/admin' : '/dashboard'), { replace: true });
+        navigate(redirect || (managementRole(account.roles) ? '/admin' : '/dashboard'), { replace: true });
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Login belum dapat diselesaikan. Silakan coba lagi.');
       }

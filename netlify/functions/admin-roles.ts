@@ -19,9 +19,10 @@ const adminRolesHandler = async (request: Request) => {
       COALESCE(p.name, u.name) AS "name",
       u.email AS "email",
       p.phone AS "phone",
-      u.created_at AS "createdAt",
+      EXISTS (SELECT 1 FROM account a WHERE a.user_id = u.id AND a.provider_id = 'credential') AS "hasPassword",
+      u.created_at AT TIME ZONE 'UTC' AS "createdAt",
       (
-        SELECT MAX(s.created_at) 
+        SELECT MAX(s.created_at) AT TIME ZONE 'UTC'
         FROM session s 
         WHERE s.user_id = u.id
       ) AS "lastLoginAt",
@@ -31,7 +32,7 @@ const adminRolesHandler = async (request: Request) => {
         WHERE e.user_id = u.id
       ) AS "enrollmentCount",
       COALESCE(
-        json_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL),
+        json_agg(DISTINCT ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL),
         '[]'::json
       ) AS "roles"
     FROM "user" u
@@ -44,6 +45,8 @@ const adminRolesHandler = async (request: Request) => {
   const userRolesData = Array.isArray(result) ? result : result.rows;
 
   return {
+    viewerId: session.userId,
+    isSuperAdmin: session.roles.includes('super_administrator'),
     roles: allRoles,
     userRoles: userRolesData,
   };

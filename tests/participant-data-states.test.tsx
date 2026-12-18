@@ -15,11 +15,19 @@ describe('Participant data states', () => {
   });
   it('exposes failure and preserves previously loaded data', () => {
     mocks.error = true;
-    mocks.data.programs = [{ id: 'real-program', title: 'Kajian nyata' }];
+    mocks.data.programs = [{ id: 'real-program', title: 'Kajian nyata', status: 'published' }];
     const { result } = renderHook(useParticipantPortalData);
     expect(result.current.isError).toBe(true);
     expect(result.current.programs).toEqual(mocks.data.programs);
     expect(result.current.lessons).toEqual([]);
+  });
+  it('omits draft lessons and lessons in non-public programs', () => {
+    mocks.data.programs = [{ id: 'live', status: 'published' }, { id: 'hidden', status: 'draft' }];
+    mocks.data.lessons = [{ id: 'yes', programId: 'live', status: 'published' },
+      { id: 'draft', programId: 'live', status: 'draft' }, { id: 'orphan', programId: 'hidden', status: 'published' }];
+    const { result } = renderHook(useParticipantPortalData);
+    expect(result.current.programs.map(item => item.id)).toEqual(['live']);
+    expect(result.current.lessons.map(item => item.id)).toEqual(['yes']);
   });
   it('distinguishes background refresh and lets retry refresh all resources', async () => {
     mocks.fetching = true;

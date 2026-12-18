@@ -11,14 +11,16 @@ import { HttpError } from './utils/http-error.js';
 import { validateDeletionId } from './utils/deletion-policy.js';
 import { imageSourceSchema } from './utils/image-validation.js';
 
+import { isWebLink } from '../../shared/web-link.js';
+
 const ADMIN_ROLES = ['admin', 'administrator', 'super_administrator'];
 
 const announcementSchema = z.object({
-  title: z.string().min(1, 'Judul wajib diisi'),
-  content: z.string().min(1, 'Konten wajib diisi'),
-  linkUrl: z.string().url().optional().or(z.literal('')),
+  title: z.string().trim().min(1, 'Judul wajib diisi'),
+  content: z.string().trim().min(1, 'Konten wajib diisi'),
+  linkUrl: z.string().trim().refine(value => !value || isWebLink(value), 'Gunakan tautan HTTP atau HTTPS.').optional(),
   imageUrl: imageSourceSchema.optional(),
-  status: z.enum(['draft', 'published']).default('published'),
+  status: z.enum(['draft', 'published']).optional(),
 });
 
 const announcementsHandler = async (request: Request) => {
@@ -30,6 +32,10 @@ const announcementsHandler = async (request: Request) => {
   const session = request.method === 'GET' ? await getOptionalAuth(request) : await requireAuth(request);
   const canManage = session?.roles.some(role => ADMIN_ROLES.includes(role));
   if (request.method !== 'GET') requireRole(session!, ADMIN_ROLES);
+
+  if (id && !z.string().uuid().safeParse(id).success) {
+    throw new HttpError(400, 'ID pengumuman tidak valid.');
+  }
 
   switch (request.method) {
     case 'GET': {
@@ -66,7 +72,7 @@ const announcementsHandler = async (request: Request) => {
         content: body.content,
         linkUrl: body.linkUrl || null,
         imageUrl: body.imageUrl || null,
-        status: body.status,
+        status: body.status ?? 'draft',
         createdBy: getDatabaseActorId(session!),
         createdAt: new Date(),
         updatedAt: new Date(),

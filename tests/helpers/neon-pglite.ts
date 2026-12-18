@@ -13,7 +13,12 @@ export async function isolatedHttpDatabase(options: { through?: number } = {}) {
     await client.exec(readFileSync(`${directory}/${file}`, 'utf8'));
   }
   const query = (text: string, parameters: unknown[], options: { arrayMode?: boolean } = {}) => {
-    const execute = (connection: PGlite | Transaction) => connection.query(text, parameters, { rowMode: options.arrayMode ? 'array' : 'object' });
+    const execute = (connection: PGlite | Transaction) => connection.query(text, parameters, {
+      rowMode: options.arrayMode ? 'array' : 'object',
+      // Neon HTTP gives Drizzle raw timestamps. Local Date parsing here would
+      // shift optimistic-lock timestamps by the machine's UTC offset.
+      parsers: { 1114: value => value, 1184: value => value },
+    });
     return { text, execute, then: <T, U>(resolve: (value: Awaited<ReturnType<typeof execute>>) => T, reject: (error: unknown) => U) => execute(client).then(resolve, reject) };
   };
   const neonClient = {

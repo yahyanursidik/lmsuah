@@ -64,6 +64,22 @@ describe('Announcement sessions and access', () => {
     expect(response.status).toBe(200);
     expect(mocks.insert).toHaveBeenCalledWith(expect.objectContaining({ createdBy: 'admin-one' }));
   });
+  it.each([{ linkUrl: 'javascript:alert(1)' }, { linkUrl: 'https://user:secret@example.test/' }, { title: '   ' }])('menolak pengumuman tidak valid %j', async fields => {
+    mocks.session = { userId: 'admin-one', roles: ['administrator'] };
+    const response = await handler(new Request('https://example.test/api/announcements', {
+      method: 'POST', body: JSON.stringify({ title: 'Informasi', content: 'Kabar terbaru', ...fields }),
+    }), context);
+    expect(response.status).toBe(400);
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+  it('menyimpan pengumuman baru sebagai draf bila status tidak diberikan', async () => {
+    mocks.session = { userId: 'admin-one', roles: ['administrator'] };
+    const response = await handler(new Request('https://example.test/api/announcements', {
+      method: 'POST', body: JSON.stringify({ title: ' Informasi ', content: 'Kabar terbaru' }),
+    }), context);
+    expect(response.status).toBe(200);
+    expect(mocks.insert).toHaveBeenCalledWith(expect.objectContaining({ title: 'Informasi', status: 'draft' }));
+  });
   it('does not insert a synthetic demo user into a database foreign key', async () => {
     mocks.session = { userId: 'demo-admin-1', roles: ['administrator'], isDevelopmentDemo: true };
     expect((await handler(request('POST'), context)).status).toBe(200);
@@ -76,7 +92,7 @@ describe('Announcement sessions and access', () => {
     expect(filter.sql).toContain('status'); expect(filter.params).toContain('published');
   });
   it('applies published visibility to direct guest URLs', async () => {
-    expect((await handler(request('GET', '/api/announcements/draft-id'), context)).status).toBe(404);
+    expect((await handler(request('GET', '/api/announcements/11111111-1111-4111-8111-111111111111'), context)).status).toBe(404);
     const filter = new PgDialect().sqlToQuery(mocks.where.mock.calls[0]![0]);
     expect(filter.params).toContain('published');
   });

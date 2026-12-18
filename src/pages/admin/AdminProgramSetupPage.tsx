@@ -1,7 +1,9 @@
+import { useAdminAccess } from './components/admin-access';
 /* Hallmark · genre: modern-minimal · macrostructure: Guided Workbench · design-system: design.md · designed-as-app */
 import { useEffect, useRef, useState } from "react";
 import { ImageUrlField } from '../../components/ui/ImageUrlField';
 import { ProgramCategoryField } from '../../components/ui/ProgramCategoryField';
+import { useUnsavedAdminForm } from './components/useUnsavedAdminForm';
 import { useUploadsPending } from '../../lib/media-upload-state';
 import { useList, useOne, usePermissions, useUpdate } from "@refinedev/core";
 import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
@@ -46,6 +48,7 @@ export function AdminProgramSetupPage() {
 }
 
 function ProgramSetup({ id }: { id: string }) {
+  const { canWriteContent, canPublishContent } = useAdminAccess();
   const uploading = useUploadsPending();
   const revisionMode = useOutletContext<{ revisionMode: boolean } | undefined>()?.revisionMode;
   const [params, setParams] = useSearchParams();
@@ -96,13 +99,7 @@ function ProgramSetup({ id }: { id: string }) {
     // Refresh when entering review, including after edits in the curriculum.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, id]);
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (dirty) event.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useUnsavedAdminForm(dirty);
   const refresh = () => {
     void programQuery.query.refetch();
     void meetings.query.refetch();
@@ -130,8 +127,10 @@ function ProgramSetup({ id }: { id: string }) {
     });
   const saveInformation = (event: React.FormEvent) => {
     event.preventDefault();
+    if (mutation.isPending || uploading) return;
+    if (!form.title.trim() || !form.slug.trim()) return failure(new Error('Isi judul dan alamat program terlebih dahulu.'));
     update(
-      { resource: "programs", id, values: form },
+      { resource: "programs", id, values: { ...form, title: form.title.trim(), slug: form.slug.trim(), description: form.description.trim() } },
       {
         onSuccess: () => {
           setForm(null);
@@ -166,7 +165,7 @@ function ProgramSetup({ id }: { id: string }) {
       </header>
       <ol
         aria-label="Langkah persiapan"
-        className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid grid-cols-2 gap-2 xl:grid-cols-4"
       >
         {steps.map(([key, label], index) => (
           <li key={key}>
@@ -174,9 +173,9 @@ function ProgramSetup({ id }: { id: string }) {
               type="button"
               onClick={() => go(index)}
               aria-current={step === index ? "step" : undefined}
-              className={`flex min-h-14 w-full items-center gap-2 rounded-lg border p-3 text-left text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${step === index ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-300 bg-white text-slate-700"}`}
+              className={`flex h-full min-h-12 w-full items-center gap-1 rounded-lg border p-2 text-left text-xs font-semibold sm:gap-2 sm:p-3 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${step === index ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-300 bg-white text-slate-700"}`}
             >
-              <span aria-hidden="true">{index + 1}.</span>
+              <span className="shrink-0 whitespace-nowrap" aria-hidden="true">{index + 1}.</span>
               {label}
             </button>
           </li>
@@ -195,6 +194,7 @@ function ProgramSetup({ id }: { id: string }) {
           onSubmit={saveInformation}
           className="space-y-5 rounded-xl border border-slate-200 bg-white p-5"
         >
+          <fieldset className="contents" disabled={canWriteContent === false || (canPublishContent === false && program.status !== 'draft')}>
           <ImageUrlField value={form.coverImage} onChange={coverImage => setForm(previous => ({ ...(previous ?? saved), coverImage }))} label="Sampul Program Kajian (opsional)" />
           <ProgramCategoryField value={form.category} onChange={category => setForm({ ...form, category })} />
           <label className="block space-y-2 text-sm font-semibold">
@@ -245,6 +245,7 @@ function ProgramSetup({ id }: { id: string }) {
           >
             {mutation.isPending ? "Menyimpan…" : "Simpan & lanjutkan"}
           </button>
+          </fieldset>
         </form>
       )}
       {step === 1 && <AdminCurriculumPage />}
@@ -256,7 +257,10 @@ function ProgramSetup({ id }: { id: string }) {
             Kuis ditambahkan per pertemuan. Jadwal dan lokasi dikelola melalui
             modul jadwal yang sama, tanpa membuat data ganda.
           </p>
-          {meetings.query.isError ? (
+          {meetings.query.isLoading ? <p role="status">Memuat pertemuan…</p> :
+            !meetings.query.isError && !meetings.result.data.length ?
+              <button className={action} onClick={() => go(1)}>Tambahkan pertemuan untuk membuat kuis</button> :
+            meetings.query.isError ? (
             <ErrorAlert
               message="Pertemuan belum dapat dimuat."
               onRetry={refresh}
@@ -272,6 +276,8 @@ function ProgramSetup({ id }: { id: string }) {
                 </p>
                 <button
                   className={action}
+                  aria-label={(lesson.hasQuiz ? 'Kelola kuis ' : 'Tambah kuis ') + lesson.title}
+                  disabled={canWriteContent === false || (canPublishContent === false && lesson.status !== 'draft')}
                   onClick={() => setQuizLesson(lesson.id)}
                 >
                   {lesson.hasQuiz ? "Kelola kuis" : "Tambah kuis"}
@@ -309,6 +315,9 @@ function ProgramSetup({ id }: { id: string }) {
                   <span>
                     {check.label}:{" "}
                     <strong>{check.ready ? "Siap" : "Perlu dilengkapi"}</strong>
+                    {!check.ready && <button type="button" className="ml-2 text-emerald-800 underline" onClick={() => go(check.key === 'information' ? 0 : 1)}>
+                      {check.key === 'information' ? 'Edit informasi' : check.key === 'meetings' ? 'Atur pertemuan' : 'Lengkapi materi'}
+                    </button>}
                   </span>
                 </li>
               ))}
@@ -316,10 +325,10 @@ function ProgramSetup({ id }: { id: string }) {
           )}
           <p className="text-sm text-slate-600">
             Hanya pertemuan terbit yang terlihat oleh peserta setelah program
-            diterbitkan. Draft tidak ikut diterbitkan. Publikasi tidak otomatis
+            diterbitkan. Draf tidak ikut diterbitkan. Publikasi tidak otomatis
             membuat jadwal atau mendaftarkan peserta.
           </p>
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
             <button className={action} onClick={refresh} disabled={meetings.query.isFetching || programQuery.query.isFetching || mutation.isPending}>Periksa ulang kesiapan</button>
             <Link
               className={action}
@@ -394,15 +403,6 @@ function ProgramSetup({ id }: { id: string }) {
         <Link
           to={`/admin/programs/${id}`}
           className={action}
-          onClick={(event) => {
-            if (
-              dirty &&
-              !window.confirm(
-                "Informasi belum disimpan. Keluar dari persiapan?",
-              )
-            )
-              event.preventDefault();
-          }}
         >
           Keluar dari persiapan
         </Link>
@@ -412,7 +412,7 @@ function ProgramSetup({ id }: { id: string }) {
               Kembali
             </button>
           )}
-          {step < steps.length - 1 && (
+          {step < steps.length - 1 && !(step === 0 && dirty) && (
             <button className={action} onClick={() => go(step + 1)}>
               {step === 2 ? "Lewati / lanjutkan review" : "Lanjutkan"}
             </button>

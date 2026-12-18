@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { formatMarkerTime } from "../../../shared/lesson-markers";
 import { useGetIdentity } from "@refinedev/core";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Circle, Clock3, Play, TrendingUp } from "lucide-react";
-import { getProgramProgress } from "@/lib/userStore";
+import { completedPercentage, programProgress } from "@/lib/learning-progress";
 import { useLearningData } from "@/lib/useLearningData";
 import { LearningSyncNotice } from '@/components/ui/LearningSyncNotice';
 import { ParticipantAssessments } from './ParticipantAssessments';
@@ -18,10 +18,17 @@ export function ProgressPage() {
   const { programs, lessons, isError, isLoading, refetch, isRefreshing } = useParticipantPortalData({ includeAgenda: false });
   const learning = useLearningData(userId);
   const { progress } = learning;
-  const [filter, setFilter] = useState<"all" | "active" | "done">("all");
+  const [params, setParams] = useSearchParams();
+  const filter = params.get("aktivitas") || "all";
+  const setFilter = (value: string) => {
+    const updated = new URLSearchParams(params);
+    if (value === "all") updated.delete("aktivitas");
+    else updated.set("aktivitas", value);
+    setParams(updated, { replace: true, preventScrollReset: true });
+  };
   const enrolledIds = new Set(
     learning.enrollments
-      .filter((item) => item.status === "active")
+      .filter((item) => item.status !== "dropped")
       .map((item) => item.programId),
   );
   const relevantPrograms = programs.filter(
@@ -43,13 +50,10 @@ export function ProgressPage() {
     progress.some(
       (item) =>
         item.lessonId === lesson.id &&
-        !item.isCompleted &&
-        item.lastPositionSeconds > 0,
+        !item.isCompleted,
     ),
   );
-  const percentage = relevantLessons.length
-    ? Math.round((completed.length / relevantLessons.length) * 100)
-    : 0;
+  const percentage = completedPercentage(completed.length, relevantLessons.length);
   const lessonIds = new Set(relevantLessons.map(lesson => lesson.id));
   const activity = progress.filter(item => lessonIds.has(item.lessonId))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
@@ -125,7 +129,7 @@ export function ProgressPage() {
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {relevantPrograms.map((program) => {
           const programLessons = getLessonsForProgram(lessons, program.id);
-          const info = getProgramProgress(userId, programLessons);
+          const info = programProgress(programLessons, progress);
           return (
             <article
               key={program.id}
@@ -134,7 +138,7 @@ export function ProgressPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-950">
-                    {program.title}
+                    <Link className="hover:underline" to={"/belajar/program/" + program.id}>{program.title}</Link>
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
                     {info.completedCount} dari {info.totalCount} pertemuan
@@ -163,8 +167,8 @@ export function ProgressPage() {
                     >
                       {item?.isCompleted ? (
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
-                      ) : item?.lastPositionSeconds ? (
-                        <Play className="h-4 w-4 shrink-0 text-amber-600" />
+                      ) : item ? (
+                        <Play className="h-4 w-4 shrink-0 text-amber-800" />
                       ) : (
                         <Circle className="h-4 w-4 shrink-0 text-stone-300" />
                       )}
@@ -172,8 +176,8 @@ export function ProgressPage() {
                         {lesson.sequence}. {lesson.title}
                       </span>
                       {item?.lastPositionSeconds ? (
-                        <span className="shrink-0 text-[10px] text-slate-400">
-                          {Math.floor(item.lastPositionSeconds / 60)}m
+                        <span className="shrink-0 text-[10px] text-slate-600">
+                          {formatMarkerTime(item.lastPositionSeconds)}
                         </span>
                       ) : null}
                     </Link>
@@ -185,7 +189,7 @@ export function ProgressPage() {
         })}
         {relevantPrograms.length === 0 && (
           <div className="rounded-xl border border-dashed border-stone-300 bg-white px-5 py-10 text-center xl:col-span-2">
-            <TrendingUp className="mx-auto h-7 w-7 text-slate-400" />
+            <TrendingUp className="mx-auto h-7 w-7 text-slate-600" />
             <p className="mt-3 text-sm font-bold text-slate-800">
               Belum ada progres yang tercatat
             </p>
@@ -208,7 +212,7 @@ export function ProgressPage() {
               Posisi dan penyelesaian materi disinkronkan ke akun Anda. Akun demo memakai data lokal perangkat ini.
             </p>
           </div>
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 p-1">
+          <div role="group" aria-label="Filter aktivitas" className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 p-1">
             {(
               [
                 ["all", "Semua"],
@@ -221,7 +225,7 @@ export function ProgressPage() {
                 type="button"
                 onClick={() => setFilter(value)}
                 aria-pressed={filter === value}
-                className={`min-h-10 whitespace-nowrap rounded-md px-3 text-xs font-bold ${filter === value ? "bg-white text-emerald-900 shadow-xs" : "text-slate-500 hover:text-slate-900"}`}
+                className={`min-h-11 rounded-md px-1 text-xs font-bold ${filter === value ? "bg-white text-emerald-900 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
               >
                 {label}
               </button>
@@ -253,13 +257,13 @@ export function ProgressPage() {
                   <p className="mt-1 text-xs text-slate-500">
                     {item.isCompleted
                       ? "Ditandai selesai"
-                      : `Terakhir di menit ${Math.floor(item.lastPositionSeconds / 60)}`}{" "}
+                      : item.lastPositionSeconds ? "Posisi " + formatMarkerTime(item.lastPositionSeconds) : "Sedang dipelajari"}{" "}
                     · {new Date(item.updatedAt).toLocaleDateString("id-ID")}
                   </p>
                 </div>
                 <Link
                   to={`/belajar/lesson/${lesson.id}`}
-                  className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-lg border border-stone-300 px-3 text-xs font-bold text-slate-700 hover:bg-stone-100"
+                  className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg border border-stone-300 px-3 text-xs font-bold text-slate-700 hover:bg-stone-100"
                 >
                   Buka materi
                 </Link>

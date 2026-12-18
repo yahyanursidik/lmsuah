@@ -6,7 +6,7 @@ import { SchedulesPage } from '../public/SchedulesPage';
 export function ParticipantSchedulePage() {
   const { data: identity } = useGetIdentity<{ id: string }>();
   const learning = useLearningData(identity?.id || '');
-  const programIds = new Set(learning.enrollments.filter(entry => entry.status === 'active').map(entry => entry.programId));
+  const programIds = new Set(learning.enrollments.filter(entry => entry.status !== 'dropped').map(entry => entry.programId));
 
   return <div className="space-y-4">
     <LearningSyncNotice {...learning} />

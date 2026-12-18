@@ -12,6 +12,7 @@ describe('Participant assessment navigation', () => {
     expect(screen.getByRole('link', { name: 'Lanjutkan kuis' }).getAttribute('href')).toBe('/belajar/kuis/old-quiz');
     fireEvent.click(screen.getByRole('button', { name: 'Hasil sebelumnya' }));
     expect(screen.getByRole('link', { name: 'Lihat hasil evaluasi' }).getAttribute('href')).toBe('/belajar/kuis/old-quiz?attempt=result-1');
+    expect(screen.getByText('Percobaan ke-1')).toBeDefined();
     expect(screen.getByText('Nilai 80% · Lulus')).toBeDefined();
   });
   it('distinguishes a server error from an empty history', () => {

@@ -7,11 +7,13 @@ import { filterPortalNavigation, getPortalTrail, isPortalItemActive, type Portal
 import './portal.css';
 
 type Identity = { name?: string; email?: string; avatar?: string };
-export function PortalSidebar({ portal, identity, isAdmin, onNavigate, onLogout, isLoggingOut }: { portal: Portal; identity?: Identity; isAdmin?: boolean; onNavigate: () => void; onLogout: () => void; isLoggingOut: boolean }) {
+export function PortalSidebar({ portal, hiddenHrefs = [], identity, isAdmin, onNavigate, onLogout, logoutError, isLoggingOut }: { portal: Portal; hiddenHrefs?: string[]; identity?: Identity; isAdmin?: boolean; onNavigate: () => void; onLogout: () => void; logoutError?: string; isLoggingOut: boolean }) {
   const [search, setSearch] = useState('');
   const searchId = useId();
   const { pathname } = useLocation();
-  const groups = filterPortalNavigation(portal, search);
+  const groups = filterPortalNavigation(portal, search)
+    .map(group => ({ ...group, items: group.items.filter(item => !hiddenHrefs.includes(item.href)) }))
+    .filter(group => group.items.length > 0);
   const navigate = () => { setSearch(''); onNavigate(); };
   return <div className="portal-sidebar">
     <Link to={portal === 'admin' ? '/admin' : '/dashboard'} className="portal-brand" onClick={navigate}>
@@ -34,6 +36,7 @@ export function PortalSidebar({ portal, identity, isAdmin, onNavigate, onLogout,
       <div className="portal-account"><strong>{identity?.name || (portal === 'admin' ? 'Administrator' : 'Peserta Kajian')}</strong><small>{identity?.email || 'Akun portal'}</small></div>
       {portal === 'participant' && isAdmin && <Link to="/admin" onClick={navigate}><ShieldCheck size={16} aria-hidden="true" /> Buka ruang admin</Link>}
       <Link to="/" onClick={navigate}><ExternalLink size={16} aria-hidden="true" /> Portal publik</Link>
+      {logoutError && <p role="alert" className="px-3 text-sm text-rose-800">{logoutError}</p>}
       <button type="button" onClick={onLogout} disabled={isLoggingOut} className="portal-logout"><LogOut size={16} aria-hidden="true" />{isLoggingOut ? 'Keluar…' : 'Keluar'}</button>
     </div>
   </div>;

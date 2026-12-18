@@ -1,115 +1,79 @@
-import { useParams } from 'react-router-dom';
-import { useList } from '@refinedev/core';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
-import { Users } from 'lucide-react';
 import { useState } from 'react';
-import { ErrorAlert } from '../../components/public/UIStates';
+import { Link, useParams } from 'react-router-dom';
+import { useList } from '@refinedev/core';
+import { Users } from 'lucide-react';
+import { DashboardState } from '@/components/ui/DashboardState';
+import { AdminParticipantDetailDrawer } from './components/AdminParticipantDetailDrawer';
+import { enrollmentLabels, formatAccountDate } from './components/directory';
+import { DirectoryPager, pageSize } from './components/DirectoryPager';
+import './admin-users.css';
 
 interface EnrollmentItem {
   id: string;
   userId: string;
   userName: string;
   userEmail: string;
-  profilePhone: string;
+  programId: string;
   status: string;
   enrolledAt: string;
 }
 
 export function AdminParticipantsPage() {
   const { id } = useParams<{ id: string }>();
+  return <EnrollmentDirectory key={id} programId={id}/>;
+}
+
+export function EnrollmentDirectory({ programId }: { programId?: string }) {
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-
-  const { query: enrollmentsQuery, result: enrollmentsResult } = useList<EnrollmentItem>({
-    resource: 'enrollments',
-    filters: [{ field: 'programId', operator: 'eq', value: id }],
-    pagination: { mode: 'off' },
+  const [detail, setDetail] = useState('');
+  const { query, result } = useList<EnrollmentItem>({
+    resource: 'enrollments', pagination: { mode: 'off' },
+    filters: programId ? [{ field: 'programId', operator: 'eq', value: programId }] : [],
   });
-
-  const isLoadingEnrollments = enrollmentsQuery.isLoading;
-  const enrollments = enrollmentsResult?.data || [];
-  const filtered = enrollments.filter(item => (status === 'all' || item.status === status) && `${item.userName} ${item.userEmail}`.toLowerCase().includes(search.toLowerCase()));
-  const pageCount = Math.max(1, Math.ceil(filtered.length / 25));
-  const currentPage = Math.min(page, pageCount);
-  const rows = filtered.slice((currentPage - 1) * 25, currentPage * 25);
-  if (enrollmentsQuery.isError) return <ErrorAlert message="Peserta gagal dimuat. Ini bukan berarti belum ada pendaftaran." onRetry={() => enrollmentsQuery.refetch()} />;
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row"><label className="flex-1 text-sm font-semibold">Cari peserta<input value={search} onChange={event => setSearch(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3" placeholder="Nama atau email…" /></label><label className="text-sm font-semibold">Status<select value={status} onChange={event => setStatus(event.target.value)} className="mt-2 block min-h-11 rounded-lg border border-slate-300 bg-white px-3"><option value="all">Semua</option><option value="active">Aktif</option><option value="completed">Selesai</option><option value="dropped">Berhenti</option></select></label></div>
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Data Peserta Terdaftar</h2>
-          <p className="text-sm text-slate-500">Daftar peserta yang mengikuti kajian ini.</p>
-        </div>
-      </div>
-
-      <Card className="bg-slate-50 border-slate-200">
-        <CardHeader className="border-b border-slate-200 bg-slate-100">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-lg font-medium text-slate-800 flex items-center gap-2">
-              <Users className="h-5 w-5 text-emerald-500" />
-              Total Peserta: {enrollments.length}
-            </CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {isLoadingEnrollments ? (
-            <div className="p-8 text-center text-slate-500">Memuat daftar peserta...</div>
-          ) : enrollments.length === 0 ? (
-            <div className="p-12 text-center flex flex-col items-center">
-              <Users className="h-12 w-12 text-slate-700 mb-4" />
-              <h3 className="text-lg font-medium text-slate-700 mb-1">Belum Ada Peserta</h3>
-              <p className="text-slate-500">Belum ada peserta yang mendaftar di kajian ini.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left text-slate-700">
-                <thead className="text-xs uppercase bg-white text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th className="px-6 py-4 font-medium">Nama Peserta</th>
-                    <th className="px-6 py-4 font-medium">Kontak</th>
-                    <th className="px-6 py-4 font-medium">Tanggal Daftar</th>
-                    <th className="px-6 py-4 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/50">
-                  {rows.map((enrollment: EnrollmentItem) => (
-                    <tr key={enrollment.id} className="hover:bg-slate-200/20 transition-colors">
-                      <td className="px-6 py-4 font-medium text-slate-800">
-                        {enrollment.userName || 'Tanpa Nama'}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex flex-col gap-1 text-xs text-slate-500">
-                          <span>{enrollment.userEmail || '-'}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-xs text-slate-500">
-                        {new Date(enrollment.enrolledAt).toLocaleDateString('id-ID', {
-                          year: 'numeric', month: 'long', day: 'numeric',
-                          hour: '2-digit', minute: '2-digit'
-                        })}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${
-                          enrollment.status === 'active' ? 'bg-emerald-500/10 text-emerald-600' :
-                          enrollment.status === 'completed' ? 'bg-blue-500/10 text-blue-400' :
-                          'bg-slate-500/10 text-slate-500'
-                        }`}>
-                          {enrollment.status === 'active' ? 'Aktif' : enrollment.status === 'completed' ? 'Selesai' : enrollment.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      {filtered.length === 0 && enrollments.length > 0 && <p role="status" className="text-sm text-slate-600">Tidak ada peserta yang cocok dengan filter.</p>}
-      {pageCount > 1 && <nav aria-label="Halaman peserta" className="flex flex-wrap items-center justify-between gap-3 text-sm"><button className="min-h-11 rounded-lg border px-4" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</button><span>Halaman {currentPage} dari {pageCount} · {filtered.length} peserta</span><button className="min-h-11 rounded-lg border px-4" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Berikutnya</button></nav>}
+  const programs = useList<{ id: string; title: string }>({
+    resource: 'programs', pagination: { mode: 'off' }, queryOptions: { enabled: !programId },
+  });
+  const titles = new Map(programs.result.data.map(item => [item.id, item.title]));
+  const filtered = result.data.filter(item => (!status || item.status === status) &&
+    [item.userName, item.userEmail, enrollmentLabels[item.status], titles.get(item.programId)]
+      .join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+  const busy = query.isFetching || (!programId && programs.query.isFetching);
+  const refresh = () => { void query.refetch(); if (!programId) void programs.query.refetch(); };
+  const reset = () => { setPage(1); setSearch(''); setStatus(''); };
+  if (query.isError || (!programId && programs.query.isError)) return <DashboardState error="Pendaftaran belum dapat dimuat." onRetry={refresh} busy={busy}/>;
+  if (query.isLoading || (!programId && programs.query.isLoading)) return <DashboardState loading="Memuat pendaftaran…"/>;
+  return <section className="space-y-4">
+    <div className="directory-filters">
+      <label className="flex-1">Cari peserta<input type="search" value={search} placeholder={programId ? 'Nama atau email' : 'Nama, email, atau program'}
+        onChange={e => { setSearch(e.target.value); setPage(1); }}/></label>
+      <label>Status<select value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
+        <option value="">Semua status</option>
+        {Object.entries(enrollmentLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      {(status || search) && <button className="portal-button" onClick={reset}>Hapus filter</button>}
+      {programId && <button className="portal-button" disabled={busy} onClick={refresh}>Segarkan</button>}
     </div>
-  );
+    <div className="admin-user-directory" tabIndex={-1}>
+      <h2 className="flex items-center gap-2 p-4 font-semibold" aria-live="polite"><Users size={18} aria-hidden/>
+        {filtered.length} dari {result.data.length} {programId ? 'peserta' : 'pendaftaran'}</h2>
+      {!filtered.length ? <DashboardState empty={result.data.length ? 'Tidak ada peserta yang cocok dengan filter.' : 'Belum ada pendaftaran.'}/> :
+        <table aria-label="Data pendaftaran">
+          <thead><tr><th>Peserta</th>{!programId && <th>Program</th>}<th>Tanggal daftar</th><th>Status</th></tr></thead>
+          <tbody>{filtered.slice((current - 1) * pageSize, current * pageSize).map(item =>
+            <tr key={item.id}>
+              <td><button className="directory-name" onClick={() => setDetail(item.userId)}>{item.userName || 'Tanpa nama'}</button>
+                <div className="text-slate-600">{item.userEmail}</div></td>
+              {!programId && <td data-label="Program"><Link className="inline-flex min-h-11 items-center font-semibold text-emerald-800 hover:underline"
+                to={'/admin/programs/' + item.programId + '/participants'}>{titles.get(item.programId) || 'Lihat program'}</Link></td>}
+              <td data-label="Tanggal daftar">{formatAccountDate(item.enrolledAt)}</td>
+              <td data-label="Status"><span className="directory-tag" data-status={item.status}>{enrollmentLabels[item.status] || item.status}</span></td>
+            </tr>)}</tbody>
+        </table>}
+      <DirectoryPager page={current} total={filtered.length} onChange={setPage} label="pendaftaran"/>
+    </div>
+    {detail && <AdminParticipantDetailDrawer userId={detail} onClose={() => setDetail('')}/>}
+  </section>;
 }

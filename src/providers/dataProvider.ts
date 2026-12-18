@@ -135,6 +135,7 @@ export const dataProvider = (): DataProvider => ({
   getList: async ({ resource, pagination, filters, sorters, meta }) => {
     const safeResource = resource || '';
     const url = new URL(`${window.location.origin}${API_URL}/${safeResource}`);
+    if (meta?.audience === 'public') url.searchParams.set('audience', 'public');
 
     // Pagination
     const current = pagination?.currentPage || (pagination as Record<string, unknown> | undefined)?.current as number || 1;

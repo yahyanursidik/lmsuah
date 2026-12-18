@@ -44,6 +44,20 @@ describe('Participant learning synchronization lifecycle', () => {
     expect(hook.result.current.pending).toBe(false);
     expect(mocks.cache.mock.calls.at(-1)?.[2]).toEqual([expect.objectContaining({ lastPositionSeconds: 90 })]);
   });
+  it('uses server records if the browser cannot persist them and keeps completed enrollments removable', async () => {
+    const enrollment = { programId: 'first', userId: 'account-a', status: 'completed' };
+    const progress = { lessonId: 'lesson-one', userId: 'account-a', isCompleted: true };
+    // The mocked local getters stay empty, just like a browser with storage disabled.
+    mocks.getList.mockResolvedValueOnce({ data: [enrollment] }).mockResolvedValueOnce({ data: [progress] });
+    mocks.fetch.mockResolvedValueOnce(Response.json({ data: { ...enrollment, status: 'dropped' } }));
+    const hook = renderHook(() => useLearningData('account-a'));
+    await waitFor(() => expect(hook.result.current.enrollments).toEqual([enrollment]));
+    await act(async () => { await hook.result.current.follow('first'); });
+    expect(JSON.parse(mocks.fetch.mock.calls[0]![1].body)).toEqual({ programId: 'first', status: 'dropped' });
+    expect(hook.result.current.progress).toEqual([progress]);
+    expect(hook.result.current.enrollments[0]?.status).toBe('dropped');
+  });
+
   it('reuses recent server learning data across menu mounts but supports forced refresh', async () => {
     mocks.getList.mockResolvedValue(empty);
     const first = renderHook(() => useLearningData('account-a'));

@@ -17,7 +17,7 @@ vi.mock('@refinedev/core', async () => {
     ...actual,
     useOne: vi.fn(),
     useList: vi.fn(),
-    useDelete: vi.fn(() => ({ mutate: vi.fn(), isLoading: false })),
+    useDelete: vi.fn(() => ({ mutate: vi.fn(), mutation: { isPending: false } })),
     useCreate: vi.fn(() => ({ mutate: vi.fn(), mutation: { isPending: false } })),
     useUpdate: vi.fn(() => ({ mutate: vi.fn(), mutation: { isPending: false } })),
   };
@@ -184,13 +184,12 @@ describe('Lessons Feature Integration Tests', () => {
     expect(screen.getByText(/Materi Tidak Ditemukan/i)).toBeDefined();
   });
 
-  it('renders AdminLessonsPage with CRUD table and add button', async () => {
-    // Provide admin-specific mock for useList (already set in beforeEach as mockSiblings)
-    mockedUseList.mockReturnValue({
-      data: { data: [mockLesson, mockLessonNoVideo], total: 2 },
-      isLoading: false,
-      isError: false,
-    } as never);
+  it('menghubungkan pertemuan ke materi program dan menyaring berdasarkan judul program', async () => {
+    const query = { isLoading: false, isError: false, refetch: vi.fn() };
+    mockedUseOne.mockReturnValue({ query, result: { programRevisions: false } } as never);
+    mockedUseList.mockImplementation(({ resource } = {}) => ({
+      query, result: { data: resource === 'programs' ? [{ id: 'program-1', title: 'Program uji' }] : [mockLesson] },
+    }) as never);
 
     const dummyProvider = {
       getList: vi.fn().mockResolvedValue({ data: [], total: 0 }),
@@ -211,8 +210,15 @@ describe('Lessons Feature Integration Tests', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/Pengelolaan Materi \(Lessons\)/i)).toBeDefined();
-    expect(screen.getAllByText(/Tambah Materi Baru/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: 'Daftar pertemuan' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Tambah pertemuan' })).toBeDefined();
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'program uji' } });
+    expect(screen.getByRole('link', { name: 'Materi & kuis' }).getAttribute('href')).toBe('/admin/programs/program-1/curriculum?lesson=lesson-1');
+    fireEvent.change(input, { target: { value: 'kosong' } });
+    expect(screen.getByText(/Tidak ada pertemuan yang cocok/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus filter' }));
+    expect(screen.getByText(mockLesson.title)).toBeDefined();
   });
 
   it('memisahkan editor data pertemuan dari materi dan kuis', () => {

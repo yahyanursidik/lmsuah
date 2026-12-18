@@ -30,6 +30,20 @@ describe('Material preview compatibility with revision snapshots', () => {
     await waitFor(() => expect(screen.getByTitle('Pratinjau PDF Privat')).toBeDefined());
     expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ credentials: 'include', headers: { Range: 'bytes=0-7' } }));
   });
+  it('waits for a participant gesture and keeps the timestamp on both playback paths', () => {
+    render(<MaterialViewer material={{ type: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ' }} startAtSeconds={453} />);
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(screen.getByRole('link', { name: /Buka di YouTube/ }).getAttribute('href')).toContain('&t=453s');
+    fireEvent.click(screen.getByRole('button', { name: 'Putar dari 07:33' }));
+    expect(screen.getByTitle('Video YouTube').getAttribute('src')).toContain('/embed/dQw4w9WgXcQ?start=453');
+  });
+
+  it('does not turn an invalid material address into an iframe or a link', () => {
+    render(<MaterialViewer material={{ type: 'PDF', url: 'data:text/html,abc' }} />);
+    expect(screen.getByRole('alert').textContent).toMatch(/Alamat materi/);
+    expect(document.querySelector('iframe,a')).toBeNull();
+  });
+
   it('previews a video even when its persisted duration is null', () => {
     const material: PublicationLesson['materials'][number] = {
       id: 'video-one', type: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ',

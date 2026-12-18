@@ -425,7 +425,14 @@
   width: 100%;
   height: .65rem;
   accent-color: var(--discovery-strong);
+  appearance: none;
+  overflow: hidden;
+  border-radius: .5rem;
+  background: var(--color-paper-2);
 }
+.discovery-progress progress::-webkit-progress-bar { background: var(--color-paper-2); }
+.discovery-progress progress::-webkit-progress-value { background: var(--discovery-strong); }
+.discovery-progress progress::-moz-progress-bar { background: var(--discovery-strong); }
 
 .discovery-section { min-width: 0; display: grid; gap: var(--space-xs); }
 .discovery-section-heading {

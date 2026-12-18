@@ -1,3 +1,4 @@
+import { useAdminAccess } from './components/admin-access';
 /* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4
  * Hallmark · genre: modern-minimal · macrostructure: Workbench · designed-as-app
  */
@@ -6,7 +7,7 @@ import { ImageUrlField } from '@/components/ui/ImageUrlField';
 import { ProgramCategoryField } from '@/components/ui/ProgramCategoryField';
 import { programCategoryLabel, programCategoryOptions } from '../../../shared/program-category';
 import { useUploadsPending } from '@/lib/media-upload-state';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCreate, useDelete, useList, useOne, useUpdate } from '@refinedev/core';
 import {
   Archive,
@@ -112,12 +113,12 @@ function StatusBadge({ status }: { status: ProgramStatus }) {
 }
 
 export function AdminProgramsPage() {
+  const { canWriteContent, canPublishContent } = useAdminAccess();
   const uploading = useUploadsPending();
   const navigate = useNavigate();
   const capabilities = useOne<{ programRevisions: boolean }>({ resource: 'program-capabilities', id: 'general' });
   const revisionMode = capabilities.result?.programRevisions === true;
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState<ProgramItem | null>(null);
   const [programToDelete, selectForDeletion] = useState<ProgramItem | null>(null);
@@ -155,9 +156,12 @@ export function AdminProgramsPage() {
   });
 
   const programsList = useMemo(() => listResult?.data || [], [listResult?.data]);
-  const isLoading = listQuery.isLoading;
-  const isError = listQuery.isError;
-  const refetch = listQuery.refetch;
+  const isLoading = listQuery.isLoading || capabilities.query.isLoading;
+  const isError = listQuery.isError || capabilities.query.isError;
+  const refetch = () => {
+    if (capabilities.query.isError) void capabilities.query.refetch();
+    return listQuery.refetch();
+  };
 
   const { mutate: createProgram, mutation: createMutation } = useCreate();
   const { mutate: updateProgram, mutation: updateMutation } = useUpdate();
@@ -208,9 +212,6 @@ export function AdminProgramsPage() {
     if (isModalOpen) requestAnimationFrame(() => titleInputRef.current?.focus());
   }, [isModalOpen]);
 
-  useEffect(() => {
-    if (programToDelete) requestAnimationFrame(() => deleteButtonRef.current?.focus());
-  }, [programToDelete]);
 
   const resetFeedback = () => setFeedback(null);
 
@@ -240,6 +241,11 @@ export function AdminProgramsPage() {
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (isSaving) return;
+    if (!formData.title.trim() || !normalizeSlug(formData.slug)) {
+      setFeedback({ type: 'error', message: 'Lengkapi judul dan alamat program terlebih dahulu.' });
+      return;
+    }
     resetFeedback();
     const values = {
       ...formData,
@@ -312,6 +318,8 @@ export function AdminProgramsPage() {
 
   const handleChangeStatus = (program: ProgramItem) => {
     if (revisionMode && program.status !== 'published') { navigate(`/admin/programs/${program.id}/revisions`); return; }
+    if (pendingProgramId) return;
+    if (program.status === 'published' && !window.confirm('Kembalikan “' + program.title + '” ke draf? Program akan disembunyikan dari publik.')) return;
     const nextStatus: ProgramStatus = program.status === 'published' ? 'draft' : 'published';
     resetFeedback();
     setPendingProgramId(program.id);
@@ -339,6 +347,7 @@ export function AdminProgramsPage() {
     try {
       await navigator.clipboard.writeText(publicUrl);
       setCopiedProgramId(program.id);
+      setFeedback({ type: 'success', message: 'Tautan publik “' + program.title + '” disalin.' });
       window.setTimeout(() => setCopiedProgramId(null), 1800);
     } catch {
       setFeedback({ type: 'error', message: 'Tautan belum dapat disalin. Silakan salin dari portal publik.' });
@@ -378,7 +387,7 @@ export function AdminProgramsPage() {
               <ExternalLink className="mr-2 h-4 w-4" aria-hidden="true" />
               Lihat portal program
             </Button>
-            <Button type="button" onClick={handleOpenCreateModal} className="bg-emerald-600 text-slate-900 hover:bg-emerald-500">
+            <Button type="button" disabled={isLoading || isError || canWriteContent === false} onClick={handleOpenCreateModal} className="bg-emerald-600 text-slate-900 hover:bg-emerald-500">
               <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
               Tambah program
             </Button>
@@ -499,7 +508,7 @@ export function AdminProgramsPage() {
         ) : isError ? (
           <ErrorAlert message="Gagal mengambil data program dari server." onRetry={() => refetch()} />
         ) : programsList.length === 0 ? (
-          <EmptyState title="Belum ada program" description="Buat program pertama untuk mulai menyusun kurikulum dan materi kajian." actionText="Tambah program" onAction={handleOpenCreateModal} />
+          <EmptyState title="Belum ada program" description="Buat program pertama untuk mulai menyusun kurikulum dan materi kajian." actionText={canWriteContent === false ? undefined : "Tambah program"} onAction={handleOpenCreateModal} />
         ) : filteredPrograms.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center">
             <Search className="mx-auto h-6 w-6 text-slate-500" aria-hidden="true" />
@@ -512,23 +521,25 @@ export function AdminProgramsPage() {
             {visiblePrograms.map((program) => (
               <article key={program.id} className={`group min-w-0 rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-200 ${viewMode === 'list' ? 'lg:flex lg:items-center' : 'flex flex-col'}`}>
                 <div className={`min-w-0 flex-1 ${viewMode === 'list' ? 'p-4 lg:p-5' : 'p-5'}`}>
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <StatusBadge status={program.status} />
                     <div className="flex items-center gap-1">
-                      <button type="button" onClick={() => handleCopyPublicLink(program)} aria-label={`Salin tautan publik ${program.title}`} title="Salin tautan publik" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                      {program.status === 'published' && <button type="button" onClick={() => handleCopyPublicLink(program)} aria-label={`Salin tautan publik ${program.title}`} title="Salin tautan publik" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
                         {copiedProgramId === program.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-                      </button>
-                      <button type="button" onClick={() => handleOpenEditModal(program)} aria-label={`Edit ${program.title}`} title="Edit program" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                      </button>}
+                      <button type="button" disabled={!revisionMode && (canWriteContent === false || (canPublishContent === false && program.status !== 'draft'))} onClick={() => handleOpenEditModal(program)} aria-label={`Edit ${program.title}`} title="Edit program" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
                         <Edit3 className="h-4 w-4" aria-hidden="true" />
                       </button>
-                      <button type="button" onClick={() => setProgramToDelete(program)} aria-label={`Hapus ${program.title}`} title="Hapus program" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50/60 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
+                      <button type="button" disabled={canPublishContent === false} onClick={() => setProgramToDelete(program)} aria-label={`Hapus ${program.title}`} title="Hapus program" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50/60 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
 
                   <div className={viewMode === 'list' ? 'mt-3 lg:mt-2' : 'mt-5'}>
-                    <h3 className="min-w-0 break-words text-lg font-bold leading-6 text-slate-900">{program.title}</h3>
+                    <h3 className="min-w-0 break-words text-lg font-bold leading-6 text-slate-900">
+                      <Link className="hover:underline" to={'/admin/programs/' + program.id}>{program.title}</Link>
+                    </h3>
                     <p className="mt-1 break-words text-xs text-slate-600">Kategori: {programCategoryLabel(program.category)}</p>
                     <p className="mt-1 truncate font-mono text-xs text-slate-500">/programs/{program.slug}</p>
                     <p className={`mt-3 text-sm leading-6 text-slate-500 ${viewMode === 'grid' ? 'line-clamp-3 min-h-[4.5rem]' : 'line-clamp-2'}`}>
@@ -543,11 +554,11 @@ export function AdminProgramsPage() {
                 </div>
 
                 <div className={`flex flex-col gap-2 border-t border-slate-200 bg-slate-50 hover:bg-slate-100 p-4 sm:flex-row ${viewMode === 'list' ? 'lg:w-[23rem] lg:shrink-0 lg:border-l lg:border-t-0' : ''}`}>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => handleChangeStatus(program)} disabled={pendingProgramId === program.id} className="flex-1 text-slate-700 hover:bg-slate-200 hover:text-slate-900">
+                  <Button type="button" variant="ghost" size="sm" onClick={() => handleChangeStatus(program)} disabled={Boolean(pendingProgramId) || (canPublishContent === false && (!revisionMode || program.status === 'published'))} className="flex-1 text-slate-700 hover:bg-slate-200 hover:text-slate-900">
                     {pendingProgramId === program.id ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" /> : program.status === 'published' ? <Archive className="mr-2 h-4 w-4" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
                     {program.status === 'published' ? 'Jadikan draft' : revisionMode ? 'Review & terbitkan' : 'Publikasikan'}
                   </Button>
-                  <Button type="button" size="sm" onClick={() => navigate(`/admin/programs/${program.id}`)} className="flex-1 bg-emerald-600 text-slate-900 hover:bg-emerald-500">
+                  <Button type="button" size="sm" onClick={() => navigate(`/admin/programs/${program.id}`)} className="flex-1 bg-emerald-800 text-white hover:bg-emerald-900">
                     Kelola program <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
                   </Button>
                 </div>
@@ -600,7 +611,7 @@ export function AdminProgramsPage() {
                 <div className="grid gap-2 sm:grid-cols-3">
                   {(Object.keys(STATUS_META) as ProgramStatus[]).filter(status => editingProgram || status === 'draft').map((status) => (
                     <label key={status} className={`cursor-pointer rounded-lg border p-3 transition-colors ${formData.status === status ? 'border-emerald-400 bg-emerald-50/40' : 'border-slate-200 bg-slate-50 hover:border-slate-600'}`}>
-                      <input type="radio" name="status" value={status} disabled={revisionMode && status === 'published'} checked={formData.status === status} onChange={() => setFormData((previous) => ({ ...previous, status }))} className="sr-only" />
+                      <input type="radio" name="status" value={status} disabled={(revisionMode && status === 'published') || (canPublishContent === false && status !== 'draft')} checked={formData.status === status} onChange={() => setFormData((previous) => ({ ...previous, status }))} className="sr-only" />
                       <span className="block text-sm font-semibold text-slate-900">{STATUS_META[status].label}</span>
                       <span className="mt-1 block text-xs leading-5 text-slate-500">{STATUS_META[status].description}</span>
                     </label>
@@ -622,7 +633,7 @@ export function AdminProgramsPage() {
 
       {programToDelete && (
         <div className="fixed inset-0 z-[110] flex items-end justify-center bg-white/85 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isDeleting) setProgramToDelete(null); }}>
-          <div ref={deleteDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="delete-program-title" aria-describedby="delete-program-description" className="w-full rounded-t-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:max-w-md sm:rounded-2xl sm:p-6">
+          <div ref={deleteDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="delete-program-title" aria-describedby="delete-program-description" className="max-h-[94dvh] overflow-y-auto w-full rounded-t-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:max-w-md sm:rounded-2xl sm:p-6">
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-300"><Trash2 className="h-5 w-5" aria-hidden="true" /></div>
             <h2 id="delete-program-title" className="mt-4 text-lg font-bold text-slate-900">Hapus program?</h2>
             <p id="delete-program-description" className="mt-2 text-sm leading-6 text-slate-600">“{programToDelete.title}” hanya dapat dihapus permanen jika tidak memiliki pertemuan, modul, seri, jadwal, pendaftaran, atau revisi. Tindakan ini tidak dapat dibatalkan. Untuk program yang sudah digunakan, pilih Arsipkan; konten dan riwayat peserta tetap disimpan.</p>
@@ -630,7 +641,7 @@ export function AdminProgramsPage() {
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button type="button" variant="ghost" onClick={() => setProgramToDelete(null)} disabled={isDeleting} className="text-slate-700 hover:bg-slate-200 hover:text-slate-900">Batal</Button>
               {programToDelete.status !== 'archived' && <Button type="button" variant="outline" onClick={handleArchive} disabled={isDeleting}>Arsipkan</Button>}
-              <Button ref={deleteButtonRef} type="button" variant="destructive" onClick={handleDelete} disabled={isDeleting} className="bg-rose-600 text-slate-900 hover:bg-rose-500">
+              <Button type="button" variant="destructive" onClick={handleDelete} disabled={isDeleting} className="bg-rose-700 text-white hover:bg-rose-800">
                 {isDeleting && <LoaderCircle className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                 Hapus permanen
               </Button>

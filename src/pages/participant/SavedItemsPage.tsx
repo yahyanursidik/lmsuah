@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { useGetIdentity } from '@refinedev/core';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bookmark, BookOpen, Clock3, FileText, Search, Trash2, Video } from 'lucide-react';
-import { deleteNote, getUserBookmarks, getUserNotes, toggleBookmark, updateNote } from '@/lib/userStore';
+import { formatMarkerTime } from '../../../shared/lesson-markers';
+import { Bookmark, Download, BookOpen, Clock3, FileText, Search, Trash2, Video } from 'lucide-react';
+import { NoteEditor } from '@/components/ui/NoteEditor';
 import { useCollectionChange } from '@/lib/useCollectionChange';
 import { DashboardState } from '@/components/ui/DashboardState';
 import { useParticipantPortalData } from './useParticipantPortalData';
 
 export function SavedItemsPage() {
-  const { data: identity, isLoading: accountLoading } = useGetIdentity<{ id: string }>();
+  const { data: identity, isLoading: accountLoading, refetch: refreshIdentity } = useGetIdentity<{ id: string }>();
   const userId = identity?.id || '';
   const { programs, lessons, isLoading, isError, refetch, isRefreshing } = useParticipantPortalData({ includeAgenda: false });
   const [params, setParams] = useSearchParams();
@@ -19,46 +20,52 @@ export function SavedItemsPage() {
     else next.delete('tab');
     setParams(next, { replace: true, preventScrollReset: true });
   };
-  const collection = useCollectionChange();
+  const collection = useCollectionChange(userId);
   const [query, setQuery] = useState('');
   if (!userId)
     return (
       <p role={accountLoading ? 'status' : 'alert'}>
-        {accountLoading ? 'Memuat akun…' : 'Akun belum dapat diperiksa. Kembali ke dashboard dan coba lagi.'}
+        {accountLoading ? 'Memuat akun…' : <>Akun belum dapat diperiksa. <button type="button" className="dash-link" onClick={() => void refreshIdentity()}>Coba lagi</button></>}
       </p>
     );
-  const bookmarks = getUserBookmarks(userId);
-  const notes = getUserNotes(userId);
-
-  const removeBookmark = (resourceType: 'program' | 'lesson', resourceId: string) => {
-    collection.change(() => {
-      if (getUserBookmarks(userId, resourceType).some(item => item.resourceId === resourceId)) {
-        toggleBookmark(userId, resourceType, resourceId);
-      }
-    });
-  };
-  const removeNote = (noteId: string) => {
-    if (window.confirm('Hapus catatan ini dari perangkat ini?')) collection.change(() => deleteNote(userId, noteId));
-  };
+  const { notes, bookmarks } = collection;
   const visibleBookmarks = bookmarks.filter((bookmark) => {
     const resource =
       bookmark.resourceType === 'program'
         ? programs.find((item) => item.id === bookmark.resourceId)
         : lessons.find((item) => item.id === bookmark.resourceId);
-    return (resource?.title || bookmark.resourceId).toLowerCase().includes(query.toLowerCase());
+    return (resource?.title || bookmark.resourceId).toLowerCase().includes(query.trim().toLowerCase());
   });
   const visibleNotes = notes.filter((note) => {
     const lesson = lessons.find((item) => item.id === note.lessonId);
-    return `${lesson?.title || ''} ${note.content}`.toLowerCase().includes(query.toLowerCase());
+    return `${lesson?.title || ''} ${note.content}`.toLowerCase().includes(query.trim().toLowerCase());
   });
 
+  const exportNotes = () => {
+    const text = visibleNotes.map(note => {
+      const title = lessons.find(item => item.id === note.lessonId)?.title || 'Pertemuan tidak tersedia';
+      const time = note.timestampSeconds != null ? ' · ' + formatMarkerTime(note.timestampSeconds) : '';
+      return title + time + '\n' + new Date(note.createdAt).toLocaleString('id-ID') + '\n' + note.content;
+    }).join('\n\n──────────\n\n');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'catatan-belajar.txt';
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words">
       <header>
         <h1 className="break-words text-2xl font-bold tracking-tight text-slate-950">Tersimpan & Catatan</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-          Program, pertemuan, dan catatan yang Anda simpan di browser ini.
+          {collection.sync ? 'Koleksi baru tersimpan di akun Anda. Catatan lama di perangkat ini tetap lokal.' : 'Koleksi demo tersimpan di browser ini.'}
         </p>
+        {activeTab === 'notes' && visibleNotes.length > 0 && !collection.loading && !isLoading &&
+          <button type="button" className="dash-link mt-2" onClick={exportNotes}>
+            <Download size={16} aria-hidden="true" /> Unduh {visibleNotes.length} catatan (.txt)
+          </button>}
       </header>
       <section className="rounded-xl border border-stone-200 bg-white p-3">
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -83,7 +90,7 @@ export function SavedItemsPage() {
           <label className="relative min-w-0 flex-1">
             <span className="sr-only">Cari koleksi</span>
             <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-            <input
+            <input type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Cari dalam koleksi"
@@ -92,9 +99,9 @@ export function SavedItemsPage() {
           </label>
         </div>
       </section>
-      {collection.error && <p role="alert" className="text-rose-800">{collection.error}</p>}
-      {isError && <DashboardState error="Gagal memuat judul dari katalog. Koleksi lokal tetap tersedia." busy={isRefreshing} onRetry={refetch} />}
-      {isLoading ? <DashboardState loading="Memuat koleksi…" /> : query && !(activeTab === 'bookmarks' ? visibleBookmarks : visibleNotes).length ?
+      {collection.error && <p role="alert" className="text-rose-800">{collection.error} <button className="min-h-11 font-bold underline" onClick={() => void collection.refresh()}>Muat ulang koleksi</button></p>}
+      {isError && <DashboardState error="Gagal memuat judul dari katalog. Koleksi tetap tersedia." busy={isRefreshing} onRetry={refetch} />}
+      {isLoading || collection.loading ? <DashboardState loading="Memuat koleksi…" /> : collection.error && !(activeTab === "bookmarks" ? bookmarks : notes).length ? null : query.trim() && !(activeTab === 'bookmarks' ? visibleBookmarks : visibleNotes).length ?
         <div className="py-6 text-center"><p role="status">Tidak ada hasil untuk “{query}”.</p>
           <button className="portal-button mt-3" onClick={() => setQuery('')}>Hapus pencarian</button></div> : activeTab === 'bookmarks' ? (
         visibleBookmarks.length > 0 ? (
@@ -121,7 +128,7 @@ export function SavedItemsPage() {
                   className="flex min-w-0 flex-col rounded-xl border border-stone-200 bg-white p-5"
                 >
                   <div className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-800">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-800">
                       <Icon className="h-5 w-5" />
                     </span>
                     <div className="min-w-0 flex-1">
@@ -143,9 +150,10 @@ export function SavedItemsPage() {
                     </Link>}
                     <button
                       type="button"
-                      onClick={() => removeBookmark(bookmark.resourceType, bookmark.resourceId)}
+                      disabled={collection.saving}
+                      onClick={() => void collection.setBookmark(bookmark.resourceType, bookmark.resourceId, false)}
                       aria-label={`Hapus ${title} dari tersimpan`}
-                      className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+                      className="flex h-11 w-11 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -179,29 +187,29 @@ export function SavedItemsPage() {
                         </h2>
                         <p className="mt-1 text-xs text-slate-500">
                           {new Date(note.createdAt).toLocaleString('id-ID')}
+                          {collection.isLocal(note.id) && <span> · Di perangkat ini</span>}
                           {note.timestampSeconds != null && (
                             <span className="ml-2 inline-flex items-center gap-1">
-                              <Clock3 className="h-3 w-3" /> {Math.floor(note.timestampSeconds / 60)}:
-                              {String(note.timestampSeconds % 60).padStart(2, '0')}
+                              <Clock3 className="h-3 w-3" /> {formatMarkerTime(note.timestampSeconds)}
                             </span>
                           )}
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => removeNote(note.id)}
+                        disabled={collection.saving}
+                        onClick={() => { if (window.confirm('Hapus catatan ini?')) void collection.removeNote(note); }}
                         aria-label="Hapus catatan"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center self-end rounded-lg text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 sm:self-auto"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center self-end rounded-lg text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 sm:self-auto"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
-                    <NoteEditor key={userId + note.id} content={note.content}
-                      onSave={value => collection.change(() => updateNote(userId, note.id, value)) === true} />
+                    <NoteEditor key={userId + note.id} note={note} onSave={collection.editNote} busy={collection.saving} />
                     {lesson && (
                       <Link
-                        to={`/belajar/lesson/${lesson.id}?tab=catatan`}
-                        className="mt-4 inline-flex min-h-10 items-center whitespace-nowrap rounded-lg border border-stone-300 px-3 text-xs font-bold text-slate-700 hover:bg-stone-100"
+                        to={'/belajar/lesson/' + lesson.id + '?tab=catatan' + (note.timestampSeconds != null ? '&t=' + note.timestampSeconds : '')}
+                        className="mt-4 inline-flex min-h-11 items-center whitespace-nowrap rounded-lg border border-stone-300 px-3 text-xs font-bold text-slate-700 hover:bg-stone-100"
                       >
                         Buka pertemuan
                       </Link>
@@ -223,32 +231,6 @@ export function SavedItemsPage() {
       )}
     </div>
   );
-}
-
-function NoteEditor({ content, onSave }: { content: string; onSave: (value: string) => boolean }) {
-  const [draft, setDraft] = useState<string>();
-  const [error, setError] = useState('');
-  if (draft === undefined) return <>
-    <p className="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-6 text-slate-700">{content}</p>
-    <button type="button" className="mr-3 mt-4 min-h-11 font-semibold text-emerald-800 text-sm hover:underline" onClick={() => {
-      setError('');
-      setDraft(content);
-    }}>Edit catatan</button>
-  </>;
-  return <form className="mt-4 space-y-2" onSubmit={event => {
-    event.preventDefault();
-    if (!onSave(draft)) return setError('Perubahan belum tersimpan. Periksa penyimpanan atau muat ulang koleksi.');
-    setDraft(undefined);
-  }}>
-    <label className="text-sm font-semibold">Isi catatan
-      <textarea rows={4} className="mt-2 block w-full rounded-lg border border-stone-300 p-3 font-normal" value={draft} onChange={event => setDraft(event.target.value)} />
-    </label>
-    {error && <p role="alert" className="text-rose-800">{error}</p>}
-    <div className="flex flex-wrap gap-2">
-      <button type="submit" className="portal-button portal-button--primary" disabled={!draft.trim()}>Simpan perubahan</button>
-      <button type="button" className="portal-button" onClick={() => setDraft(undefined)}>Batal</button>
-    </div>
-  </form>;
 }
 
 function Empty({

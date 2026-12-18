@@ -21,3 +21,8 @@
 .program-workspace label:has(input[type="radio"]:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .program-workspace :is(.bg-slate-950, .bg-slate-900) .text-emerald-600 { color: var(--color-focus); }
 .program-workspace [role="dialog"] { outline: none; }
+
+@media (max-width: 40rem) {
+  #admin-content .program-workspace h2 { font-size: 1.2rem; line-height: 1.35; }
+  #admin-content .program-workspace :is(h3, h4, p, summary, label) { overflow-wrap: anywhere; }
+}

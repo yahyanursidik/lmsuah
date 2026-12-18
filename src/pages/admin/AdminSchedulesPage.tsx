@@ -1,3 +1,4 @@
+import { useAdminAccess } from './components/admin-access';
 import { useEffect, useRef, useState } from 'react';
 import { useDialog } from '@/components/ui/useDialog';
 import { agendaZones, validAgendaDate } from '@/lib/public-home';
@@ -36,15 +37,17 @@ interface ScheduleItem {
 interface VenueItem {
   id: string;
   name: string;
+  status?: 'active' | 'inactive';
 }
 interface ProgramItem { id: string; title: string; status?: string }
 const today = (timeZone: string) => new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
 const weekday = (date: string) => validAgendaDate(date) ? agendaDateText(date).split(',')[0] : '';
 
 export function AdminSchedulesPage() {
+  const { canWriteContent, canPublishContent, canManageSettings } = useAdminAccess();
   const settings = useOutletContext<SystemSettings | undefined>();
   const timezone: string = agendaZones.find(zone => zone.id === settings?.defaultTimezone)?.id || 'Asia/Jakarta';
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const programFilter = params.get('programId') || '';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
@@ -88,10 +91,14 @@ export function AdminSchedulesPage() {
   const schedulesList = schedulesResult?.data || [];
   const venuesList = venuesResult?.data || [];
   const programsList = programsResult.data || [];
-  const filteredSchedules = schedulesList.filter((schedule) => {
-    if (programFilter && schedule.programId !== programFilter) return false;
-    const venueName = venuesList.find((venue) => venue.id === schedule.venueId)?.name || '';
-    const matchesQuery = [schedule.title, schedule.speaker, schedule.category, venueName].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()));
+  const availableVenues = venuesList.filter(venue => venue.status !== 'inactive' || venue.id === editingSchedule?.venueId);
+  const selectedProgram = programsList.find(program => program.id === programFilter);
+  const scopedSchedules = schedulesList.filter(item => !programFilter || item.programId === programFilter);
+  const venueNames = new Map(venuesList.map(item => [item.id, item.name]));
+  const programNames = new Map(programsList.map(item => [item.id, item.title]));
+  const filteredSchedules = scopedSchedules.filter((schedule) => {
+    const venueName = venueNames.get(schedule.venueId);
+    const matchesQuery = [schedule.title, schedule.speaker, schedule.category, venueName, programNames.get(schedule.programId || ''), schedule.date].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()));
     return matchesQuery && (statusFilter === 'all' || schedule.status === statusFilter);
   });
   const isLoading = schedulesQuery.isLoading;
@@ -114,9 +121,9 @@ export function AdminSchedulesPage() {
     setStreamLinkMode('auto-streams');
     setEditingSchedule(null);
     setFormData({
-      venueId: venuesList[0]?.id || '',
-      programId: programFilter,
-      title: '',
+      venueId: venuesList.find(item => item.status !== 'inactive')?.id || '',
+      programId: selectedProgram?.id || '',
+      title: selectedProgram?.title || '',
       speaker: 'Ustadz Abu Haidar As-Sundawy',
       category: 'Fiqih',
       type: 'Rutin',
@@ -161,8 +168,11 @@ export function AdminSchedulesPage() {
     if (submitting.current || isSaving) return;
     setFormError('');
     if (referencesLoading || referencesError) return setFormError('Data lokasi dan program belum siap. Muat ulang pilihan sebelum menyimpan.');
-    const venueId = formData.venueId || venuesList[0]?.id;
+    const venueId = formData.venueId || availableVenues[0]?.id;
     if (!venueId) return setFormError('Tambahkan lokasi majelis terlebih dahulu sebelum membuat jadwal.');
+    if (!availableVenues.some(item => item.id === venueId)) return setFormError('Pilih lokasi aktif yang tersedia.');
+    if (formData.programId && !programNames.has(formData.programId)) return setFormError('Program tidak tersedia. Pilih program yang masih aktif atau agenda umum.');
+    if (formData.status !== 'Rutin' && !formData.statusReason.trim()) return setFormError('Berikan alasan perubahan untuk peserta.');
     if (!formData.title.trim()) return setFormError('Judul kajian wajib diisi.');
     if (!formData.speaker.trim()) return setFormError('Nama pemateri wajib diisi.');
     if (!validAgendaDate(formData.date)) return setFormError('Masukkan tanggal yang valid.');
@@ -181,6 +191,8 @@ export function AdminSchedulesPage() {
     const options = {
       onSuccess: () => {
         setIsModalOpen(false);
+        if (programFilter && programFilter !== values.programId) setParams({});
+        if (!editingSchedule) { setQuery(''); setStatusFilter('all'); }
         setFeedback({ type: 'success' as const, message: editingSchedule ? 'Perubahan jadwal berhasil disimpan.' : 'Jadwal kajian berhasil dibuat.' });
       },
       onError: (error: unknown) => setFormError(getErrorMessage(error, 'Jadwal belum dapat disimpan. Periksa isian dan coba lagi.')),
@@ -209,7 +221,8 @@ export function AdminSchedulesPage() {
 
   const handleDelete = (id: string) => {
     if (isSaving) return;
-    if (confirm('Apakah Anda yakin ingin menghapus jadwal kajian ini?')) {
+    const agenda = schedulesList.find(item => item.id === id);
+    if (confirm('Hapus jadwal “' + agenda?.title + '” pada ' + agendaDateText(agenda?.date || '') + '?')) {
       deleteSchedule(
         {
           resource: 'schedules',
@@ -232,7 +245,7 @@ export function AdminSchedulesPage() {
       case 'Pindah Lokasi':
         return <Badge variant="warning" dot>Pindah Lokasi</Badge>;
       default:
-        return <Badge variant="success" dot>Rutin</Badge>;
+        return <Badge variant="success" dot>Sesuai jadwal</Badge>;
     }
   };
 
@@ -249,7 +262,7 @@ export function AdminSchedulesPage() {
         </div>
 
         <Button
-          onClick={handleOpenCreateModal}
+          disabled={canWriteContent === false} onClick={handleOpenCreateModal}
           size="sm"
           className="bg-emerald-700 hover:bg-emerald-800 text-white min-h-[44px] px-4"
         >
@@ -257,26 +270,26 @@ export function AdminSchedulesPage() {
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[
-        ['Total agenda', schedulesList.length],
-        ['Sesuai jadwal', schedulesList.filter((item) => item.status === 'Rutin').length],
-        ['Ada perubahan', schedulesList.filter((item) => item.status !== 'Rutin').length],
-        ['Siaran live', schedulesList.filter((item) => item.isLiveStream).length],
-      ].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs font-semibold text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold text-slate-900">{isLoading ? '—' : value}</p></div>)}</div>
+      <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">{[
+        ['Total agenda', scopedSchedules.length],
+        ['Sesuai jadwal', scopedSchedules.filter((item) => item.status === 'Rutin').length],
+        ['Ada perubahan', scopedSchedules.filter((item) => item.status !== 'Rutin').length],
+        ['Siaran live', scopedSchedules.filter((item) => item.isLiveStream).length],
+      ].map(([label, value]) => <div key={label} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-2.5 sm:p-4"><p className="text-xs font-semibold text-slate-500">{label}</p><p className="mt-1 text-lg sm:mt-2 sm:text-2xl font-bold text-slate-900">{isLoading ? '—' : value}</p></div>)}</div>
 
       <Card className="bg-white border-slate-200 text-slate-900">
         <CardHeader className="border-b border-slate-200">
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 basis-48">
               <CardTitle className="text-slate-900 text-base">Daftar Jadwal Kajian</CardTitle>
-              <CardDescription className="text-slate-500">Semua perubahan tampil pada kanal publik yang terhubung.</CardDescription>
+              <CardDescription className="text-slate-500">{settings?.showPublicSchedule === false ? 'Jadwal publik dinonaktifkan di pengaturan sistem.' : 'Perubahan jadwal dapat dilihat oleh peserta dan pengunjung.'}</CardDescription>
             </div>
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => refetch()}
+              onClick={() => { void refetch(); void venuesQuery.refetch(); void programsQuery.refetch(); }}
               disabled={schedulesQuery.isFetching}
-              className="text-slate-500 hover:text-slate-900"
+              className="shrink-0 whitespace-nowrap text-slate-500 hover:text-slate-900"
             >
               <RefreshCw className="h-3.5 w-3.5 mr-1" /> Segarkan
             </Button>
@@ -285,7 +298,20 @@ export function AdminSchedulesPage() {
 
         <CardContent className="p-4 sm:p-6">
           {schedulesQuery.isFetching && !isLoading && <DataLoading compact label="Memperbarui jadwal… Data sebelumnya tetap ditampilkan." />}
-          <div className="mb-5 flex flex-col gap-3 sm:flex-row"><label className="relative flex-1"><span className="sr-only">Cari jadwal</span><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari agenda, pemateri, atau lokasi…" className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20" /></label><select aria-label="Filter status jadwal" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="min-h-11 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-emerald-400"><option value="all">Semua status</option><option value="Rutin">Sesuai jadwal</option><option value="Diundur">Diundur</option><option value="Pindah Lokasi">Pindah lokasi</option><option value="Dibatalkan">Dibatalkan</option></select><Link to="/schedules" target="_blank" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-800 hover:bg-slate-200"><ExternalLink className="h-4 w-4" /> Lihat publik</Link></div>
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row"><label className="relative flex-1"><span className="sr-only">Cari jadwal</span><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari agenda, pemateri, atau lokasi…" className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20" /></label><select aria-label="Filter status jadwal" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="min-h-11 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-emerald-400"><option value="all">Semua status</option><option value="Rutin">Sesuai jadwal</option><option value="Diundur">Diundur</option><option value="Pindah Lokasi">Pindah lokasi</option><option value="Dibatalkan">Dibatalkan</option></select>{settings?.showPublicSchedule === false ? canManageSettings === false ? null : <Link className="portal-button" to="/admin/settings">Atur publikasi</Link> : <Link to="/schedules" target="_blank" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-800 hover:bg-slate-200"><ExternalLink className="h-4 w-4" /> Lihat publik</Link>}</div>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <label className="min-w-0 max-w-full font-semibold">Program
+              <select value={programFilter} className="mt-1 block min-h-11 w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal"
+                disabled={programsQuery.isLoading || programsQuery.isError}
+                onChange={event => setParams(event.target.value ? { programId: event.target.value } : {}, { preventScrollReset: true })}>
+                <option value="">Semua program</option>
+                {programsList.map(program => <option key={program.id} value={program.id}>{program.title}</option>)}
+              </select>
+            </label>
+            {!isLoading && !isError && <p role="status" className="text-slate-600">{filteredSchedules.length} dari {scopedSchedules.length} agenda</p>}
+          </div>
+          {referencesError && <ErrorAlert message="Sebagian data program atau lokasi belum dimuat. Hasil pencarian mungkin belum lengkap." onRetry={() => { void programsQuery.refetch(); void venuesQuery.refetch(); }}/>}
+
           {isLoading ? (
             <LoadingSkeleton count={3} />
           ) : isError ? (
@@ -300,7 +326,7 @@ export function AdminSchedulesPage() {
             <EmptyState
               title="Belum Ada Jadwal Kajian"
               description="Klik 'Tambah Jadwal Baru' untuk menjadwalkan agenda majelis taklim."
-              actionText="Tambah Jadwal Baru"
+              actionText={canWriteContent === false ? undefined : "Tambah Jadwal Baru"}
               onAction={handleOpenCreateModal}
             />
           ) : (
@@ -325,7 +351,9 @@ export function AdminSchedulesPage() {
                           <div className="flex items-center gap-2">
                             <Calendar className="h-4 w-4 text-emerald-600 shrink-0" />
                             <div>
-                              <span>{sch.title}</span>
+                              <span className="[overflow-wrap:anywhere]">{sch.title}</span>
+                              <p className="mt-1 font-normal text-slate-600">{venueNames.get(sch.venueId) || 'Lokasi belum tersedia'}</p>
+                              {sch.programId && <Link className="font-semibold text-emerald-800 hover:underline" to={'/admin/programs/' + sch.programId}>{programNames.get(sch.programId) || 'Lihat program'}</Link>}
                               {sch.statusReason && (
                                 <p className="text-[11px] font-normal text-amber-700 flex items-center gap-1 mt-0.5">
                                   <AlertTriangle className="h-3 w-3 shrink-0" />
@@ -343,7 +371,7 @@ export function AdminSchedulesPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleOpenEditModal(sch)}
+                            disabled={canWriteContent === false} onClick={() => handleOpenEditModal(sch)}
                             className="border-slate-200 text-slate-700 hover:bg-slate-200"
                           >
                             <Edit3 className="h-3.5 w-3.5 mr-1" /> Edit Status
@@ -353,7 +381,7 @@ export function AdminSchedulesPage() {
                             variant="ghost"
                             onClick={() => handleDelete(sch.id)}
                             aria-label={`Hapus ${sch.title}`}
-                            disabled={isSaving}
+                            disabled={isSaving || canPublishContent === false}
                             className="text-rose-700 hover:text-rose-900 hover:bg-rose-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -368,12 +396,14 @@ export function AdminSchedulesPage() {
               {/* Mobile Card View */}
               <div className="block md:hidden space-y-4">
                 {filteredSchedules.map((sch: ScheduleItem) => (
-                  <div key={sch.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                  <div key={sch.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 [overflow-wrap:anywhere]">
                     <div className="flex items-start justify-between">
                       <h3 className="font-bold text-slate-900 text-sm">{sch.title}</h3>
                       {getStatusBadge(sch.status)}
                     </div>
                     <p className="text-xs text-slate-600">{agendaDateText(sch.date)} · {agendaTimeText(sch)}</p>
+                    <p className="text-sm text-slate-700">{sch.speaker} · {venueNames.get(sch.venueId) || 'Lokasi belum tersedia'}</p>
+                    {sch.programId && <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 hover:underline" to={'/admin/programs/' + sch.programId}>{programNames.get(sch.programId) || 'Lihat program'}</Link>}
 
                     {sch.statusReason && (
                       <div className="rounded-lg bg-amber-50 border border-amber-300 p-2.5 text-xs text-amber-900 flex items-start gap-2">
@@ -386,7 +416,7 @@ export function AdminSchedulesPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => handleOpenEditModal(sch)}
+                        disabled={canWriteContent === false} onClick={() => handleOpenEditModal(sch)}
                         className="border-slate-200 text-slate-700 min-h-[44px]"
                       >
                         Edit Status
@@ -428,7 +458,7 @@ export function AdminSchedulesPage() {
                 {formError && <p role="alert" tabIndex={-1} ref={errorRef} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{formError}</p>}
                 {referencesLoading && <DataLoading compact label="Memuat pilihan lokasi dan program…" />}
                 {referencesError && <ErrorAlert message="Pilihan lokasi atau program gagal dimuat. Isian Anda tetap tersimpan di formulir." onRetry={() => { void venuesQuery.refetch(); void programsQuery.refetch(); }} />}
-                {!venuesQuery.isLoading && !venuesQuery.isError && venuesList.length === 0 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Belum ada lokasi majelis. <Link to="/admin/venues" className="underline">Tambahkan lokasi terlebih dahulu</Link>.</p>}
+                {!venuesQuery.isLoading && !venuesQuery.isError && availableVenues.length === 0 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Belum ada lokasi majelis aktif. <Link to="/admin/venues" target="_blank" className="underline">Tambahkan lokasi terlebih dahulu</Link>.</p>}
                 
                 {/* Informasi Kajian */}
                 <section>
@@ -560,8 +590,8 @@ export function AdminSchedulesPage() {
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none transition-shadow"
                       >
                         <option value="" disabled>Pilih lokasi majelis...</option>
-                        {venuesList.map((v: VenueItem) => (
-                          <option key={v.id} value={v.id}>{v.name}</option>
+                        {availableVenues.map((v: VenueItem) => (
+                          <option key={v.id} value={v.id}>{v.name}{v.status === 'inactive' ? ' (nonaktif)' : ''}</option>
                         ))}
                       </select>
                     </div>
@@ -637,10 +667,10 @@ export function AdminSchedulesPage() {
                             : 'border-amber-200 bg-amber-50 text-amber-900 focus:border-amber-500 focus:ring-amber-500'
                         }`}
                       >
-                        <option value="Rutin">✅ Berjalan Sesuai Jadwal (Rutin)</option>
-                        <option value="Dibatalkan">❌ Dibatalkan (Libur)</option>
-                        <option value="Diundur">🕒 Diundur (Perubahan Waktu)</option>
-                        <option value="Pindah Lokasi">📍 Pindah Lokasi</option>
+                        <option value="Rutin">Sesuai jadwal</option>
+                        <option value="Dibatalkan">Dibatalkan</option>
+                        <option value="Diundur">Diundur</option>
+                        <option value="Pindah Lokasi">Pindah lokasi</option>
                       </select>
                     </div>
 
@@ -677,7 +707,7 @@ export function AdminSchedulesPage() {
               <Button
                 type="submit"
                 form="schedule-form"
-                disabled={isSaving || referencesLoading || referencesError || venuesList.length === 0}
+                disabled={isSaving || referencesLoading || referencesError || availableVenues.length === 0}
                 className="bg-emerald-700 hover:bg-emerald-800 text-white min-h-[44px] px-3 font-semibold shadow-sm"
               >
                 {isSaving ? 'Menyimpan...' : (editingSchedule ? 'Simpan Perubahan' : 'Buat Jadwal')}

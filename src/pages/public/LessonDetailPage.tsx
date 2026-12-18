@@ -1,5 +1,5 @@
-import { useState, useRef } from 'react';
-import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
+import { useState, useRef, useEffect } from 'react';
+import { useParams, Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useOne, useList, useGetIdentity } from '@refinedev/core';
 import { SEOHead } from '../../components/public/SEOHead';
 import { LoadingSkeleton, ErrorAlert } from '../../components/public/UIStates';
@@ -19,31 +19,26 @@ import {
   ChevronRight,
   Clock,
   BookOpen,
-  Video,
   AlertCircle,
   List,
   CheckCircle2,
-  Bookmark,
-  FileText,
+  Video,
   FileAudio,
   Link2,
-  Layers,
+  Bookmark,
+  FileText,
   Plus,
   Trash2,
   ExternalLink,
   Search,
   X,
   ChevronDown,
-  Play,
-  Circle,
 } from 'lucide-react';
-import {
-  getUserNotes,
-  addNote,
-  deleteNote,
-  isBookmarked,
-  toggleBookmark,
-} from '../../lib/userStore';
+import { NoteEditor } from '@/components/ui/NoteEditor';
+import { isWebLink } from '../../../shared/web-link';
+
+const lessonTabs = ['ringkasan', 'catatan', 'video', 'materi', 'kuis'];
+const materialLabel = (type: string) => ({ youtube: 'Video YouTube', link: 'Tautan', drive: 'Google Drive', audio: 'Audio' } as Record<string, string>)[type] || type;
 
 interface LessonMarker {
   id: string;
@@ -65,6 +60,14 @@ interface LessonItem {
   materials?: { id: string; type: string; url: string; filename?: string; duration?: string; isDownloadable?: boolean; downloadUrl?: string; requiresAuth?: boolean }[];
   quiz?: { id: string; title: string; description: string; passingScore: number; maxAttempts: number };
   markers?: LessonMarker[];
+}
+
+function parseNoteTime(value: string) {
+  const match = /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(value.trim());
+  if (!match) return null;
+  const seconds = match[3] ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])
+    : Number(match[1]) * 60 + Number(match[2]);
+  return seconds <= 604800 ? seconds : null;
 }
 
 function formatTimestamp(seconds: number) {
@@ -89,13 +92,23 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
   const participant = location.pathname.startsWith('/belajar');
   const catalog = participant ? '/belajar/katalog' : '/programs';
   const loginPath = accessPath('/login', location.pathname + location.search);
-  const collection = useCollectionChange();
+  const collection = useCollectionChange(userId);
   const learning = useLearningData(userId);
   const saveProgress = learning.saveProgress;
 
   const [activeMarker, setActiveMarker] = useState<string | null>(null);
-  const [isTabActive, setIsTabActive] = useState(new URLSearchParams(location.search).get('tab') === 'catatan' ? 1 : 0);
+  const [params, setParams] = useSearchParams();
+  const selectedTab = lessonTabs.indexOf(params.get('tab') || '');
+  const initialTime = Number(params.get('t') ?? -1);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const setIsTabActive = (index: number) => {
+    const next = new URLSearchParams(params);
+    if (index) next.set('tab', lessonTabs[index]!);
+    else next.delete('tab');
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
   const [seekPosition, setStartAt] = useState<number>();
+  const [noteTime, setNoteTime] = useState<string>();
   const [newNoteText, setNewNoteText] = useState('');
   const [activeMaterialId, setActiveMaterialId] = useState<string | null>(null);
   const [isMeetingDrawerOpen, setIsMeetingDrawerOpen] = useState(false);
@@ -115,21 +128,31 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
   const isError = lessonQuery?.isError ?? false;
   const refetch = lessonQuery?.refetch ?? (() => {});
 
+  const isTabActive = selectedTab < 0 || (selectedTab === 4 && !lesson?.quiz) ? 0 : selectedTab;
+  useEffect(() => {
+    if (lesson?.id && isTabActive > 0) tabsRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [lesson?.id, isTabActive]);
   const progress = learning.progress.find(item => item.lessonId === lesson?.id);
   const completed = new Set(learning.progress.filter(item => item.isCompleted).map(item => item.lessonId));
   const isCompleted = !!progress?.isCompleted;
-  const startAt = seekPosition ?? (progress && progress.lastPositionSeconds > 5 ? progress.lastPositionSeconds : 0);
-  const bookmarked = !!lesson?.id && isBookmarked(userId, 'lesson', lesson.id);
-  const notes = lesson?.id ? getUserNotes(userId, lesson.id) : [];
+  const startAt = seekPosition ?? (Number.isInteger(initialTime) && initialTime >= 0 && initialTime <= 604800
+    ? initialTime : progress?.lastPositionSeconds ?? 0);
+  const bookmarked = !!lesson?.id && collection.bookmarked('lesson', lesson.id);
+  const notes = lesson?.id ? collection.notes.filter(note => note.lessonId === lesson.id) : [];
 
   // Do not infer watched time from wall-clock time: an embedded player may be
   // paused. Persist explicit seek positions and completion only.
 
   // Seek to marker
   const seekTo = (seconds: number, markerId: string) => {
+    const target = markerId ? activeYoutube : youtubeVideo;
+    if (!target) return;
+    setActiveMaterialId(target.id || target.url);
+    if (!newNoteText.trim()) setNoteTime(undefined);
     setStartAt(seconds);
     setActiveMarker(markerId);
-    if (lesson?.id && userId) void saveProgress(lesson.id, { lastPositionSeconds: Math.floor(seconds) });
+    viewerRef.current?.scrollIntoView?.({ block: 'start' });
+    if (target === youtubeVideo && lesson?.id && userId) void saveProgress(lesson.id, { lastPositionSeconds: Math.floor(seconds) });
   };
 
   const handleToggleCompletion = async () => {
@@ -143,29 +166,27 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
 
   const handleToggleBookmark = () => {
     if (!userId) return navigate(loginPath);
-    if (lesson?.id) collection.change(() => toggleBookmark(userId, 'lesson', lesson.id));
+    if (lesson?.id) void collection.setBookmark('lesson', lesson.id, !bookmarked);
   };
 
-  const handleAddNote = (e: React.FormEvent) => {
+  const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newNoteText.trim() || !lesson?.id || !userId) return;
-    collection.change(() => {
-      addNote(userId, lesson.id, newNoteText, startAt ? Math.floor(startAt) : null);
+    if (!newNoteText.trim() || !lesson?.id || !userId || collection.blocked) return;
+    if (invalidNoteTime) return;
+    if (await collection.createNote(lesson.id, newNoteText.trim(), timestamp)) {
       setNewNoteText('');
-    });
-  };
-
-  const handleDeleteNote = (noteId: string) => {
-    if (userId && window.confirm('Hapus catatan ini dari perangkat ini?')) collection.change(() => deleteNote(userId, noteId));
+      setNoteTime(undefined);
+    }
   };
 
   // Fetch sibling lessons
-  const { result: siblingsResult } = useList<LessonItem>({
+  const { query: siblingQuery, result: siblingsResult } = useList<LessonItem>({
     resource: 'lessons',
     pagination: { mode: 'off' },
     filters: lesson?.programId ? [{ field: 'programId', operator: 'eq', value: lesson.programId }] : [],
     sorters: [{ field: 'sequence', order: 'asc' }],
     queryOptions: { enabled: !!lesson?.programId },
+    meta: { audience: 'public' },
   });
 
   const siblings = (siblingsResult?.data || []).filter(item => item.status === 'published' && item.programId === lesson?.programId);
@@ -211,13 +232,21 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
   const youtubeVideo = materials.find(m => m.type === 'youtube');
   const activeMaterial = materials.find((material) => (material.id || material.url) === activeMaterialId) || youtubeVideo || materials[0];
   const activeMaterialIndex = materials.findIndex((m) => (m.id || m.url) === (activeMaterial?.id || activeMaterial?.url));
-  const markers = (lesson.markers || []).filter(marker => !marker.videoId || marker.videoId === activeMaterial?.id);
   const activeYoutube = activeMaterial?.type === 'youtube' ? activeMaterial : youtubeVideo;
-  const video = activeYoutube ? { youtubeId: activeYoutube.url.split('v=')[1] || activeYoutube.url.split('/').pop() || '', duration: activeYoutube.duration } : null;
+  const markers = activeYoutube ? (lesson.markers || []).filter(marker =>
+    marker.videoId ? marker.videoId === activeYoutube.id : activeYoutube === youtubeVideo) : [];
+  const noteTimeValue = noteTime ?? (activeMaterial === youtubeVideo && startAt > 0 ? formatTimestamp(startAt) : '');
+  const timestamp = youtubeVideo && noteTimeValue.trim() ? parseNoteTime(noteTimeValue) : null;
+  const invalidNoteTime = !!youtubeVideo && !!noteTimeValue.trim() && timestamp === null;
 
   const handleSelectMaterial = (mat?: { id?: string; type: string; url: string; filename?: string; duration?: string }) => {
     if (!mat) return;
-    setActiveMaterialId(mat.id || mat.url);
+    if (mat.url !== activeMaterial?.url) {
+      setActiveMaterialId(mat.id || mat.url);
+      setActiveMarker(null);
+      setStartAt(mat === youtubeVideo ? undefined : 0);
+    }
+    requestAnimationFrame(() => viewerRef.current?.scrollIntoView?.({ block: 'start' }));
   };
 
   const filteredSiblings = siblings.filter((s: LessonItem) => {
@@ -229,12 +258,13 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
   });
 
   return (
-    <div className="min-h-screen pb-8">
+    <div className="min-h-screen break-words pb-8">
       <SEOHead title={lesson.title} description={lesson.description} />
 
       <div className={'container mx-auto max-w-7xl space-y-4 sm:space-y-6' + (participant ? '' : ' px-4 sm:px-6 lg:px-8 py-5')}>
         <LearningSyncNotice {...learning} />
-        {collection.error && <p role="alert" className="text-rose-800">{collection.error}</p>}
+        {collection.error && <p role="alert" className="text-rose-800">{collection.error} <button className="min-h-11 underline" onClick={() => void collection.refresh()}>Muat ulang koleksi</button></p>}
+        {siblingQuery?.isError && <ErrorAlert message="Daftar pertemuan belum bisa dimuat." onRetry={() => void siblingQuery.refetch()} />}
 
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -249,10 +279,10 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
               {lesson.date && (
                 <time dateTime={lesson.date} className="text-xs text-slate-600">{agendaDateText(lesson.date)}</time>
               )}
-              {video?.duration && (
+              {activeYoutube?.duration && (
                 <span className="flex items-center gap-1 text-xs text-slate-500">
                   <Clock size={12} />
-                  {video.duration}
+                  {activeYoutube.duration}
                 </span>
               )}
             </div>
@@ -265,7 +295,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
           <div className="flex shrink-0 flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={handleToggleBookmark}
+              disabled={collection.blocked} onClick={handleToggleBookmark}
               aria-pressed={bookmarked}
               aria-label={bookmarked ? 'Hapus bookmark materi' : 'Simpan bookmark materi'}
               className={`flex size-11 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${
@@ -282,7 +312,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
               type="button"
               onClick={handleToggleCompletion}
               aria-pressed={isCompleted}
-              disabled={learning.loading || learning.pending}
+              disabled={learning.loading || learning.pending || !!learning.error}
               aria-busy={learning.pending}
               className={`flex min-h-11 items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${
                 isCompleted
@@ -290,7 +320,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                   : 'bg-white text-slate-700 border-stone-300 hover:bg-emerald-50'
               }`}
             >
-              <CheckCircle2 size={16} className={isCompleted ? 'text-emerald-300' : 'text-stone-400'} />
+              <CheckCircle2 size={16} className={isCompleted ? 'text-emerald-300' : 'text-stone-600'} />
               <span>{learning.pending ? 'Menyimpan progres…' : isCompleted ? 'Selesai Disimak' : 'Tandai Selesai'}</span>
             </button>
           </div>
@@ -337,7 +367,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                     }`}>
                       {s.sequence}
                     </span>
-                    <span className="truncate max-w-[140px] sm:max-w-[180px]">{s.title}</span>
+                    <span className="break-words max-w-[140px] sm:max-w-[180px]">{s.title}</span>
                     {isComp && !isActive && <CheckCircle2 size={12} className="text-emerald-400 shrink-0" />}
                   </Link>
                 );
@@ -379,14 +409,14 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
               {/* Drawer Search & Filter Bar */}
               <div className="p-4 border-b border-stone-100 bg-white space-y-3">
                 <div className="relative">
-                  <Search size={16} className="absolute left-3.5 top-3 text-stone-400" />
+                  <Search size={16} className="absolute left-3.5 top-3 text-stone-600" />
                   <input
                     type="text"
                     value={meetingSearchQuery}
                     aria-label="Cari nomor atau judul pertemuan"
                     onChange={(e) => setMeetingSearchQuery(e.target.value)}
                     placeholder="Cari nomor atau judul"
-                    className="w-full pl-10 pr-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-emerald-800 focus:bg-white"
+                    className="min-h-11 w-full pl-10 pr-10 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-emerald-800 focus:bg-white"
                   />
                   {meetingSearchQuery && (
                     <button
@@ -400,7 +430,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                 </div>
 
                 {/* Filter Pills */}
-                <div className="flex flex-wrap gap-1.5 text-xs">
+                <div role="group" aria-label="Filter pertemuan" className="flex flex-wrap gap-1.5 text-xs">
                   {[
                     { key: 'all', label: 'Semua' },
                     { key: 'completed', label: 'Selesai' },
@@ -425,8 +455,9 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
               {/* Drawer Meetings Scroll List */}
               <div className="p-4 overflow-y-auto space-y-2 flex-1 min-h-36 max-h-[50vh]">
                 {filteredSiblings.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-stone-400 italic">
-                    Tidak ada pertemuan yang sesuai dengan pencarian "{meetingSearchQuery}".
+                  <div className="py-8 text-center text-xs text-stone-600 italic">
+                    <p role="status">Tidak ada pertemuan yang sesuai dengan filter ini.</p>
+                    <button type="button" className="dash-link" onClick={() => { setMeetingSearchQuery(''); setMeetingFilter('all'); }}>Hapus filter</button>
                   </div>
                 ) : (
                   filteredSiblings.map((s: LessonItem) => {
@@ -437,6 +468,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                       <Link
                         key={s.id}
                         to={location.pathname.startsWith('/belajar') ? `/belajar/lesson/${s.id}` : `/lesson/${s.id}`}
+                        aria-current={isActive ? "page" : undefined}
                         onClick={() => setIsMeetingDrawerOpen(false)}
                         className={`flex items-center justify-between p-3.5 rounded-xl border text-xs transition-all ${
                           isActive
@@ -457,7 +489,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                               {s.title}
                             </h3>
                             {s.description && (
-                              <p className="text-[11px] text-stone-500 truncate mt-0.5">{s.description}</p>
+                              <p className="text-xs text-stone-600 break-words mt-0.5">{s.description}</p>
                             )}
                           </div>
                         </div>
@@ -472,7 +504,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                               Sedang Dibuka
                             </span>
                           ) : (
-                            <span className="text-stone-400 text-[10px] font-medium hover:text-slate-700">
+                            <span className="text-stone-600 text-[10px] font-medium hover:text-slate-700">
                               Buka &rarr;
                             </span>
                           )}
@@ -497,128 +529,25 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
           {/* Video Player Column */}
           <div className="min-w-0 lg:col-span-2 space-y-4">
 
-            {/* Multi-Material Header & Switcher Bar (Intuitive UX when lesson has > 1 material) */}
-            {materials.length > 1 && (
-              <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-emerald-800 text-xs font-bold">
-                      {materials.length}
-                    </span>
-                    <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                      <Layers size={16} className="text-emerald-700" />
-                      Materi pertemuan
-                    </h2>
-                  </div>
-
-                  {/* Material Prev/Next navigation buttons */}
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <button
-                      type="button"
-                      disabled={activeMaterialIndex <= 0}
-                      aria-label="Materi sebelumnya"
-                      onClick={() => handleSelectMaterial(materials[activeMaterialIndex - 1])}
-                      className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-slate-700 hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold transition-colors flex items-center gap-1"
-                    >
-                      <ChevronLeft size={18} />
-                    </button>
-                    <span className="text-stone-500 text-xs font-mono font-medium px-1">
-                      {activeMaterialIndex + 1} / {materials.length}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={activeMaterialIndex >= materials.length - 1}
-                      aria-label="Materi berikutnya"
-                      onClick={() => handleSelectMaterial(materials[activeMaterialIndex + 1])}
-                      className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-slate-700 hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold transition-colors flex items-center gap-1"
-                    >
-                      <ChevronRight size={18} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Material Vertical List (Playlist Style) */}
-                <div className="flex flex-col gap-2 mt-4 border-t border-stone-100 pt-3">
-                  {materials.map((mat, idx) => {
-                    const isActive = (mat.id || mat.url) === (activeMaterial?.id || activeMaterial?.url);
-                    const Icon = mat.type === 'youtube' ? Video : mat.type === 'PDF' ? FileText : mat.type === 'audio' ? FileAudio : Link2;
-                    const typeBadge = mat.type === 'youtube' ? `Video #${idx + 1}` : mat.type === 'PDF' ? `PDF #${idx + 1}` : mat.type;
-
-                    return (
-                      <button
-                        key={mat.id || mat.url}
-                        type="button"
-                        onClick={() => handleSelectMaterial(mat)}
-                        aria-pressed={isActive}
-                        className={`flex items-center justify-between p-3.5 rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 group ${
-                          isActive
-                            ? 'bg-emerald-50 border-emerald-600 font-bold shadow-xs'
-                            : 'bg-white border-stone-200 hover:border-stone-300 hover:bg-stone-50'
-                        }`}
-                      >
-                        <div className="flex items-center gap-4 min-w-0 flex-1">
-                          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${isActive ? 'bg-emerald-900 text-white' : 'bg-stone-100 text-emerald-800 group-hover:bg-emerald-100'}`}>
-                            <Icon size={18} />
-                          </div>
-                          <div className="flex flex-col items-start text-left min-w-0">
-                            <span className={`max-w-full [overflow-wrap:anywhere] text-sm ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-900 font-semibold group-hover:text-emerald-800 transition-colors'}`}>
-                              {idx + 1}. {mat.filename || typeBadge}
-                            </span>
-                            <span className="text-[11px] text-stone-500 mt-0.5">
-                              {typeBadge} {mat.duration ? `• ${mat.duration}` : ''}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span className={`hidden sm:block text-xs font-semibold ${isActive ? 'text-emerald-700' : 'text-slate-500'}`}>
-                            {isActive ? 'Sedang dibuka' : 'Pilih materi'}
-                          </span>
-                          {isActive ? (
-                            <Play size={16} className="text-emerald-600 fill-emerald-600" />
-                          ) : (
-                            <Circle size={18} className="text-stone-300 group-hover:text-emerald-500 transition-colors" />
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                  
-                  {/* Quiz Option in the Playlist */}
-                  {lesson.quiz && (
-                    <button
-                      type="button"
-                      onClick={() => setIsTabActive(4)} // Switch to Quiz tab
-                      className="flex items-center justify-between p-3.5 rounded-xl border bg-white border-stone-200 hover:border-stone-300 hover:bg-stone-50 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 group"
-                    >
-                      <div className="flex items-center gap-4 min-w-0 flex-1">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-amber-600 group-hover:bg-amber-100">
-                          <AlertCircle size={18} />
-                        </div>
-                        <div className="flex flex-col items-start text-left min-w-0">
-                          <span className="max-w-full break-words text-sm text-slate-900 font-semibold group-hover:text-amber-700 transition-colors">
-                            {materials.length + 1}. Kuis Evaluasi
-                          </span>
-                          <span className="text-[11px] text-stone-500 mt-0.5">
-                            {lesson.quiz.title || 'Uji pemahaman materi'}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="hidden sm:block text-xs font-semibold text-slate-500">
-                          Kerjakan kuis
-                        </span>
-                        <Circle size={18} className="text-stone-300 group-hover:text-amber-500 transition-colors" />
-                      </div>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
+            {materials.length > 1 && <div className="flex min-w-0 items-center gap-2">
+              <button type="button" className="portal-icon-button" disabled={activeMaterialIndex <= 0} aria-label="Materi sebelumnya"
+                onClick={() => handleSelectMaterial(materials[activeMaterialIndex - 1])}><ChevronLeft size={18}/></button>
+              <label className="min-w-0 flex-1"><span className="sr-only">Materi pertemuan</span>
+                <select value={activeMaterialIndex} onChange={event => handleSelectMaterial(materials[Number(event.target.value)])}
+                  className="min-h-11 w-full rounded-lg border border-stone-300 bg-white px-2 text-sm font-semibold">
+                  {materials.map((item, index) => <option key={item.id || index} value={index}>{index + 1}/{materials.length} · {item.filename || materialLabel(item.type)}</option>)}
+                </select>
+              </label>
+              <button type="button" className="portal-icon-button" disabled={activeMaterialIndex >= materials.length - 1} aria-label="Materi berikutnya"
+                onClick={() => handleSelectMaterial(materials[activeMaterialIndex + 1])}><ChevronRight size={18}/></button>
+            </div>}
 
             {/* Primary material viewer */}
             {activeMaterial ? (
               <div ref={viewerRef} className="scroll-mt-24">
-                <MaterialViewer material={activeMaterial} startAtSeconds={activeMaterial.type === 'youtube' ? startAt : 0} allowDownload={systemSettings?.allowPdfDownload !== false} />
+                <MaterialViewer material={activeMaterial}
+                  playVideo={activeMarker !== null || (params.get('tab') === 'catatan' && initialTime >= 0 && initialTime <= 604800 && Number.isInteger(initialTime))}
+                  startAtSeconds={activeMaterial.type === 'youtube' ? startAt : 0} allowDownload={systemSettings?.allowPdfDownload !== false} />
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center w-full rounded-2xl bg-slate-100 border-2 border-dashed border-slate-300 text-slate-500 py-16 space-y-4">
@@ -633,8 +562,8 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
             )}
 
             {/* Tabs for Summary & Private Notes */}
-            <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-xs">
-              <div className="flex flex-wrap gap-1 border-b border-stone-200 pb-2">
+            <div ref={tabsRef} className="scroll-mt-20 rounded-xl border border-stone-200 bg-white p-3 sm:p-5 space-y-4">
+              <div role="group" aria-label="Bagian pertemuan" className="flex flex-wrap gap-1 border-b border-stone-200 pb-2">
                 {[
                   { label: 'Ringkasan', icon: BookOpen },
                   { label: `Catatan Saya (${notes.length})`, icon: FileText },
@@ -645,7 +574,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                   const Icon = tab.icon;
                   return (
                     <button
-                      key={tab.label}
+                      key={i}
                       onClick={() => setIsTabActive(i)}
                       aria-pressed={isTabActive === i}
                       className={`flex min-h-11 items-center gap-1.5 px-2 py-2 text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${
@@ -675,20 +604,32 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                   <form onSubmit={handleAddNote} className="space-y-2">
                     <label htmlFor="new-note" className="text-sm font-bold">Catatan baru</label>
                     <textarea
-                      id="new-note"
+                      id="new-note" maxLength={8000} disabled={collection.saving}
                       rows={2}
                       placeholder="Tulis catatan privat Anda untuk materi ini..."
                       value={newNoteText}
-                      onChange={(e) => setNewNoteText(e.target.value)}
-                      className="w-full rounded-xl border border-stone-300 p-3 text-xs text-slate-900 focus:border-emerald-800 focus:outline-none"
+                      onChange={(e) => {
+                        if (!newNoteText && noteTime === undefined) setNoteTime(noteTimeValue);
+                        setNewNoteText(e.target.value);
+                      }}
+                      className="w-full rounded-xl border border-stone-300 p-3 text-sm text-slate-900 focus:border-emerald-800 focus:outline-none"
                     />
+                    {youtubeVideo && <div className="space-y-1">
+                      <label htmlFor="note-timestamp" className="block text-sm font-semibold">Waktu video utama (opsional)</label>
+                      <input id="note-timestamp" className="min-h-11 w-full rounded-lg border border-stone-300 px-3 text-sm sm:max-w-48"
+                        value={noteTimeValue} placeholder="07:33 atau 1:02:03" aria-invalid={invalidNoteTime}
+                        aria-describedby="note-time-help" disabled={collection.saving} onChange={event => setNoteTime(event.target.value)} />
+                      <p id="note-time-help" className={invalidNoteTime ? 'text-xs text-rose-800' : 'text-xs text-slate-600'}>
+                        {invalidNoteTime ? 'Masukkan waktu yang valid, misalnya 07:33 atau 1:02:03.' : 'Isi menit dan detik, misalnya 07:33. Kosongkan untuk catatan tanpa waktu.'}
+                      </p>
+                    </div>}
                     <div className="flex flex-wrap gap-2 justify-between items-center">
-                      <span className="text-[11px] text-stone-500">
-                        Catatan tersimpan di browser ini.
+                      <span className="text-xs text-stone-600">
+                        {collection.sync ? 'Catatan privat tersimpan di akun Anda.' : 'Catatan demo tersimpan di browser ini.'}
                       </span>
                       <button
                         type="submit"
-                        disabled={!newNoteText.trim()}
+                        disabled={!newNoteText.trim() || invalidNoteTime || collection.blocked}
                         className="flex min-h-11 items-center gap-1 bg-emerald-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg hover:bg-emerald-950 disabled:bg-stone-200 disabled:text-stone-600"
                       >
                         <Plus size={14} />
@@ -698,29 +639,26 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                   </form>
 
                   <div className="space-y-2 pt-2">
-                    {notes.length === 0 ? (
-                      <div className="text-xs text-stone-400 italic text-center py-4">
+                    {collection.loading ? <p role="status">Memuat catatan…</p> : collection.error ? <p role="alert" className="text-sm text-rose-800">{collection.error} <button className="min-h-11 underline" onClick={() => void collection.refresh()}>Muat ulang</button></p> : notes.length === 0 ? (
+                      <div className="text-xs text-stone-600 italic text-center py-4">
                         Belum ada catatan. Tuliskan faedah atau poin penting di atas.
                       </div>
                     ) : (
                       notes.map((note) => (
                         <div key={note.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex justify-between gap-3 text-xs">
-                          <div className="space-y-1">
-                            {note.timestampSeconds != null && (
-                              <span className="inline-block bg-stone-200 text-stone-800 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded">
-                                {formatTimestamp(note.timestampSeconds)}
-                              </span>
-                            )}
-                            <p className="text-slate-800 whitespace-pre-wrap [overflow-wrap:anywhere] leading-snug">{note.content}</p>
-                            <span className="text-[10px] text-stone-400 block">
-                              {new Date(note.createdAt).toLocaleString('id-ID')}
-                            </span>
+                          <div className="min-w-0 flex-1">
+                            {note.timestampSeconds != null && youtubeVideo && <button type="button" className="min-h-11 font-bold text-emerald-800 underline"
+                              onClick={() => seekTo(note.timestampSeconds!, '')}>
+                              Putar dari {formatTimestamp(note.timestampSeconds)}
+                            </button>}
+                            <NoteEditor note={note} onSave={collection.editNote} busy={collection.saving} />
+                            <p className="text-xs text-stone-600">{new Date(note.createdAt).toLocaleString('id-ID')}{collection.isLocal(note.id) && ' · Di perangkat ini'}</p>
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleDeleteNote(note.id)}
+                            disabled={collection.saving} onClick={() => { if (window.confirm('Hapus catatan ini?')) void collection.removeNote(note); }}
                             aria-label="Hapus catatan"
-                            className="text-stone-400 hover:text-red-600 p-1"
+                            className="h-11 w-11 shrink-0 text-stone-600 hover:text-red-700"
                           >
                             <Trash2 size={14} />
                           </button>
@@ -747,20 +685,37 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
                 <div className="space-y-3">
                   {materials.length > 0 ? (
                     materials.map(mat => {
+                      const MaterialIcon = mat.type === 'youtube' ? Video : mat.type === 'audio' ? FileAudio
+                        : mat.type === 'link' || mat.type === 'drive' ? Link2 : FileText;
                       const isActive = (mat.id || mat.url) === (activeMaterial?.id || activeMaterial?.url);
                       return <div
-                        key={mat.id}
+                        key={mat.id || mat.url}
                         className={`flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center ${isActive ? 'border-emerald-700 bg-emerald-50' : 'border-stone-200 bg-stone-50'}`}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold uppercase text-emerald-700">{mat.type}</div><div className="min-w-0">
-                          <p className="font-semibold text-slate-800 text-sm [overflow-wrap:anywhere]">{mat.filename || 'Lampiran Materi'}</p>
-                          <p className="truncate text-xs text-slate-500">{mat.url}</p>
-                        </div></div>
-                        <div className="flex shrink-0 gap-2"><button type="button" onClick={() => { setActiveMaterialId(mat.id || mat.url); window.setTimeout(() => viewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0); }} disabled={isActive} className="inline-flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-lg bg-emerald-800 px-3 text-xs font-bold text-white hover:bg-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 active:bg-emerald-950 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-slate-500 sm:flex-none">{isActive ? 'Sedang dibuka' : 'Baca di sini'}</button><a href={mat.url} target="_blank" rel="noreferrer" aria-label={`Buka ${mat.filename || mat.type} di tab baru`} className="flex h-10 w-10 items-center justify-center rounded-lg border border-stone-300 text-slate-600 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"><ExternalLink className="h-4 w-4" /></a></div>
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-800">
+                            <MaterialIcon size={20} aria-hidden="true" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 text-sm [overflow-wrap:anywhere]">{mat.filename || materialLabel(mat.type)}</p>
+                            {mat.filename && <p className="text-xs text-slate-600">{materialLabel(mat.type)}</p>}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 gap-2">
+                          <button type="button" aria-pressed={isActive} onClick={() => handleSelectMaterial(mat)}
+                            className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-800 px-3 text-xs font-bold text-white hover:bg-emerald-900 focus-visible:ring-2 focus-visible:ring-emerald-700 sm:flex-none">
+                            {isActive ? 'Lihat materi aktif' : mat.type === 'youtube' || mat.type === 'audio' ? 'Buka pemutar' : 'Baca di sini'}
+                          </button>
+                          {isWebLink(mat.url) && !mat.requiresAuth && <a href={mat.url} target="_blank" rel="noreferrer"
+                            aria-label={'Buka ' + (mat.filename || materialLabel(mat.type)) + ' di tab baru'}
+                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-300 text-slate-600 hover:bg-stone-100 focus-visible:ring-2 focus-visible:ring-emerald-700">
+                            <ExternalLink className="h-4 w-4" />
+                          </a>}
+                        </div>
                       </div>;
                     })
                   ) : (
-                    <div className="text-xs text-stone-400 italic py-4">Tidak ada materi pendukung tambahan.</div>
+                    <div className="text-xs text-stone-600 italic py-4">Tidak ada materi pendukung tambahan.</div>
                   )}
                 </div>
               )}
@@ -768,7 +723,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
               {/* Tab 4: Kuis Evaluasi */}
               {isTabActive === 4 && lesson.quiz && (
                 <div className="pt-2">
-                  <QuizComponent quizId={lesson.quiz.id} />
+                  {userId.startsWith('demo-') ? <p className="text-sm text-slate-700">Masuk dengan akun peserta untuk mengerjakan kuis dan menyimpan nilai. Kuis tidak tersedia pada akun demo.</p> : userId ? <QuizComponent quizId={lesson.quiz.id} /> : <Link className="portal-button portal-button--primary" to={loginPath}>Masuk untuk mengerjakan kuis</Link>}
                 </div>
               )}
             </div>
@@ -825,7 +780,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
               <ChevronLeft size={18} className="shrink-0 text-emerald-900" />
               <div className="min-w-0">
                 <div className="text-[10px] text-stone-500 font-normal">Sebelumnya</div>
-                <div className="truncate">{prevLesson.title}</div>
+                <div className="break-words">{prevLesson.title}</div>
               </div>
             </Link>
           ) : <div />}
@@ -837,7 +792,7 @@ function LessonContent({ id, userId }: { id?: string; userId: string }) {
             >
               <div className="min-w-0">
                 <div className="text-[10px] text-stone-500 font-normal">Berikutnya</div>
-                <div className="truncate">{nextLesson.title}</div>
+                <div className="break-words">{nextLesson.title}</div>
               </div>
               <ChevronRight size={18} className="shrink-0 text-emerald-900" />
             </Link>
@@ -863,8 +818,9 @@ function TimestampList({
       {markers.map((marker) => (
         <button
           key={marker.id}
+          aria-current={activeMarker === marker.id ? 'true' : undefined}
           onClick={() => onSeek(marker.timestamp, marker.id)}
-          className={`w-full flex items-start gap-3 px-3 py-2 rounded-lg text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${
+          className={`w-full min-h-11 flex items-start gap-3 px-3 py-2 rounded-lg text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${
             activeMarker === marker.id
               ? 'bg-emerald-50 text-emerald-900 font-bold'
               : 'hover:bg-stone-50 text-slate-600'
@@ -882,7 +838,7 @@ function TimestampList({
           <div className="min-w-0">
             <div className="font-semibold leading-snug">{marker.title}</div>
             {marker.description && (
-              <div className="text-[10px] text-stone-400 mt-0.5 line-clamp-1">{marker.description}</div>
+              <div className="text-xs text-stone-600 mt-0.5 break-words">{marker.description}</div>
             )}
           </div>
         </button>

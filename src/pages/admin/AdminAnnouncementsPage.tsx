@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isWebLink } from '../../../shared/web-link';
 import { AppImage } from "../../components/ui/AppImage";
 import { useList, useDelete } from '@refinedev/core';
 import { Plus, Edit, Trash2, Link as LinkIcon, X } from 'lucide-react';
@@ -25,6 +26,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
   const isLoading = listQuery?.isLoading;
 
   const { mutate: deleteMutate, mutation: deleteMutation } = useDelete();
+  const [notice, setNotice] = useState('');
   const [deleteError, setDeleteError] = useState('');
 
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -35,12 +37,16 @@ export const AdminAnnouncementsPage: React.FC = () => {
 
   const handleCreate = () => {
     setDirty(false);
+    setNotice('');
+    setDeleteError('');
     setEditingId(null);
     setIsFormOpen(true);
   };
 
   const handleEdit = (id: string) => {
     setDirty(false);
+    setNotice('');
+    setDeleteError('');
     setEditingId(id);
     setIsFormOpen(true);
   };
@@ -48,16 +54,19 @@ export const AdminAnnouncementsPage: React.FC = () => {
   const handleDelete = (id: string) => {
     if (deleteMutation.isPending) return;
     setDeleteError('');
-    if (window.confirm('Yakin ingin menghapus pengumuman ini?')) {
+    setNotice('');
+    const item = announcements.find(announcement => announcement.id === id);
+    if (window.confirm('Hapus pengumuman “' + item?.title + '”?')) {
       deleteMutate({
         resource: 'announcements',
         id,
-      }, { onSuccess: () => listQuery.refetch(), onError: error => setDeleteError(getErrorMessage(error, 'Pengumuman gagal dihapus.')) });
+      }, { onSuccess: () => { setNotice('Pengumuman dihapus.'); void listQuery.refetch(); }, onError: error => setDeleteError(getErrorMessage(error, 'Pengumuman gagal dihapus.')) });
     }
   };
 
   return (
     <div className="space-y-6">
+      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
       {deleteError && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{deleteError}</p>}
       <div className="flex flex-col gap-3 items-start sm:flex-row sm:justify-between sm:items-center">
         <div>
@@ -99,7 +108,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {announcements.map((item) => (
-            <Card key={item.id} className="flex flex-col h-full hover:shadow-md transition-shadow">
+            <Card key={item.id} className="flex min-w-0 flex-col h-full [overflow-wrap:anywhere]">
               {item.imageUrl && (
                 <div className="h-32 bg-slate-100 rounded-t-lg overflow-hidden border-b border-slate-100">
                   <AppImage src={item.imageUrl} alt={item.title} className="w-full h-full object-cover" />
@@ -117,7 +126,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
                   {item.content}
                 </p>
 
-                {item.linkUrl && (
+                {item.linkUrl && isWebLink(item.linkUrl) && (
                   <div className="flex items-center gap-1 text-sm text-emerald-600 mb-4">
                     <LinkIcon size={14} />
                     <a href={item.linkUrl} target="_blank" rel="noreferrer" className="truncate max-w-[200px] hover:underline">
@@ -167,14 +176,22 @@ export const AdminAnnouncementsPage: React.FC = () => {
             onChange={() => setDirty(true)} className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[92dvh] overflow-y-auto">
             <div className="flex justify-between items-center p-4 border-b border-slate-100">
               <h2 id="announcement-heading" className="text-lg font-semibold">{editingId ? 'Edit Pengumuman' : 'Buat Pengumuman Baru'}</h2>
-              <button aria-label="Tutup formulir pengumuman" disabled={pending} onClick={closeDialog} className="text-slate-500 hover:text-slate-700">
+              <button aria-label="Tutup formulir pengumuman" disabled={pending} onClick={closeDialog} className="portal-icon-button">
                 <X size={20} />
               </button>
             </div>
             <AdminAnnouncementForm
               key={editingId ?? 'new'}
               id={editingId}
-              onSuccess={() => { setPending(false); setIsFormOpen(false); void listQuery.refetch(); }}
+              onDirty={() => setDirty(true)}
+              onSuccess={savedStatus => {
+                setPending(false);
+                setIsFormOpen(false);
+                setNotice(savedStatus === 'published' ? 'Pengumuman sudah terbit.' : 'Draf pengumuman disimpan.');
+                setStatus('');
+                setSearch('');
+                void listQuery.refetch();
+              }}
               onPending={setPending}
               onCancel={closeDialog}
             />

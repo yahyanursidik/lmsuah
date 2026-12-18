@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { AppImage } from "@/components/ui/AppImage";
 import { useGetIdentity } from "@refinedev/core";
+import { matchesDiscoverySearch, useDiscoveryFilters } from "@/lib/public-discovery";
 import { Link } from "react-router-dom";
 import {
   BookOpen,
@@ -8,7 +9,7 @@ import {
   CirclePlus,
   Search,
 } from "lucide-react";
-import { getProgramProgress } from "@/lib/userStore";
+import { confirmUnfollow, programProgress } from "@/lib/learning-progress";
 import { DashboardState } from "@/components/ui/DashboardState";
 import { useLearningData } from "@/lib/useLearningData";
 import { LearningSyncNotice } from "@/components/ui/LearningSyncNotice";
@@ -22,33 +23,20 @@ export function MyProgramsPage() {
   const userId = identity?.id || "";
   const { programs, lessons, isLoading, isError, refetch, isRefreshing } = useParticipantPortalData({ includeAgenda: false });
   const learning = useLearningData(userId);
-  const enrollments = learning.enrollments;
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"mine" | "available" | "completed">(
-    "mine",
-  );
-
-  const enrolledIds = useMemo(
-    () =>
-      new Set(
-        enrollments
-          .filter((item) => item.status === "active")
-          .map((item) => item.programId),
-      ),
-    [enrollments],
-  );
-
-  const visible = programs.filter((program) => {
-    const programLessons = getLessonsForProgram(lessons, program.id);
-    const info = getProgramProgress(userId, programLessons);
-    const matchesQuery = `${program.title} ${program.description || ""}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase());
-    if (!matchesQuery) return false;
-    if (filter === "mine") return enrolledIds.has(program.id);
-    if (filter === "completed")
-      return programLessons.length > 0 && info.percentage === 100;
-    return !enrolledIds.has(program.id);
+  const { params, change, search: query, setSearch: setQuery } = useDiscoveryFilters();
+  const filter = params.get("tab") === "selesai" ? "completed" : params.get("tab") === "tersedia" ? "available" : "mine";
+  const setFilter = (value: string) => change({ tab: value === "completed" ? "selesai" : value === "available" ? "tersedia" : "" }, true);
+  const statuses = new Map(learning.enrollments.map(item => [item.programId, item.status]));
+  const visible = programs.map(program => {
+    const status = statuses.get(program.id);
+    const enrolled = status === "active" || status === "completed";
+    const info = programProgress(getLessonsForProgram(lessons, program.id), learning.progress);
+    return { program, info, enrolled, status };
+  }).filter(({ program, enrolled, info, status }) => {
+    if (!matchesDiscoverySearch(query, [program.title, program.description, program.instructor])) return false;
+    if (filter === "mine") return enrolled;
+    if (filter === "completed") return status === "completed" || (status !== "dropped" && info.finished);
+    return !enrolled;
   });
 
   return (
@@ -68,7 +56,7 @@ export function MyProgramsPage() {
           to="/belajar/katalog"
           className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-stone-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
         >
-          <CirclePlus className="h-4 w-4" /> Katalog publik
+          <CirclePlus className="h-4 w-4" /> Katalog kajian
         </Link>
       </header>
       <section className="rounded-xl border border-stone-200 bg-white p-3">
@@ -77,10 +65,11 @@ export function MyProgramsPage() {
             <span className="sr-only">Cari kajian</span>
             <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
             <input
+              type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Cari judul atau topik kajian"
-              className="min-h-11 w-full rounded-lg border border-stone-300 bg-stone-50 pl-10 pr-3 text-sm outline-none placeholder:text-slate-400 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20"
+              className="min-h-11 w-full rounded-lg border border-stone-300 bg-stone-50 pl-10 pr-3 text-sm outline-none placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20"
             />
           </label>
           <div
@@ -100,7 +89,7 @@ export function MyProgramsPage() {
                 type="button"
                 onClick={() => setFilter(value)}
                 aria-pressed={filter === value}
-                className={`min-h-10 whitespace-nowrap rounded-md px-3 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${filter === value ? "bg-white text-emerald-900 shadow-xs" : "text-slate-500 hover:text-slate-900"}`}
+                className={`min-h-11 rounded-md px-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${filter === value ? "bg-white text-emerald-900 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
               >
                 {label}
               </button>
@@ -116,10 +105,7 @@ export function MyProgramsPage() {
           <button type="button" className="portal-button mt-3" onClick={() => setQuery("")}>Hapus pencarian</button></div>
       ) : visible.length > 0 ? (
         <div className="grid gap-4 xl:grid-cols-2">
-          {visible.map((program) => {
-            const programLessons = getLessonsForProgram(lessons, program.id);
-            const info = getProgramProgress(userId, programLessons);
-            const enrolled = enrolledIds.has(program.id);
+          {visible.map(({ program, info, enrolled, status }) => {
             return (
               <article
                 key={program.id}
@@ -131,18 +117,20 @@ export function MyProgramsPage() {
                       className={`inline-flex min-h-7 items-center gap-1 rounded-md px-2 text-[11px] font-bold ${enrolled ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-slate-600"}`}
                     >
                       {enrolled && <Check className="h-3 w-3" />}
-                      {enrolled ? "Diikuti" : "Tersedia"}
+                      {status === "completed" ? "Pendaftaran selesai" : enrolled ? "Diikuti" : "Tersedia"}
                     </span>
                     <h2 className="mt-3 break-words text-lg font-bold text-slate-950 group-hover:text-emerald-800">
                       <Link to={`/belajar/program/${program.id}`} className="hover:underline">{program.title}</Link>
                     </h2>
                   </div>
-                  <BookOpen className="h-5 w-5 shrink-0 text-emerald-800" />
+                  {program.coverImage
+                    ? <AppImage src={program.coverImage} className="h-16 w-16 shrink-0 rounded-lg object-cover" alt="" kind="program" />
+                    : <BookOpen className="h-5 w-5 shrink-0 text-emerald-800" />}
                 </div>
                 <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-600">
                   {program.description || "Deskripsi program belum tersedia."}
                 </p>
-                <div className="mt-5">
+                {info.totalCount ? <div className="mt-5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-500">
                       Progres
@@ -158,20 +146,20 @@ export function MyProgramsPage() {
                       style={{ width: `${info.percentage}%` }}
                     />
                   </div>
-                </div>
-                <div className="mt-auto flex flex-col flex-wrap gap-2 pt-5 sm:flex-row">
-                  <button
-                    type="button"
-                    onClick={() => void learning.follow(program.id)}
-                    disabled={learning.pending || learning.loading}
-                    className={`inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg px-4 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${enrolled ? "border border-stone-300 text-slate-700 hover:bg-stone-100" : "bg-emerald-700 text-white hover:bg-emerald-800"}`}
-                  >
-                    {enrolled ? "Berhenti mengikuti" : "Ikuti kajian"}
-                  </button>
-                  <Link to={`/belajar/program/${program.id}`} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800">
-                    Lihat daftar pertemuan{" "}
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </Link>
+                </div> : <p className="mt-3 text-sm text-slate-600">Belum ada pertemuan terbit.</p>}
+                <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 pt-4">
+                  {enrolled && info.next && status !== "completed" && <Link to={"/belajar/lesson/" + info.next.id}
+                    className="portal-button portal-button--primary">
+                    {info.started ? "Lanjutkan belajar" : "Mulai belajar"} <ChevronRight size={16} />
+                  </Link>}
+                  {!enrolled && <button type="button" className="portal-button portal-button--primary"
+                    onClick={() => void learning.follow(program.id)} disabled={learning.pending || learning.loading}>Ikuti kajian</button>}
+                  <Link to={"/belajar/program/" + program.id} className="dash-link">Lihat daftar pertemuan</Link>
+                  {enrolled && <button type="button" disabled={learning.pending || learning.loading}
+                    className="min-h-11 text-sm text-slate-600 hover:text-rose-800 hover:underline"
+                    onClick={() => { if (confirmUnfollow(program.title)) void learning.follow(program.id); }}>
+                    Berhenti mengikuti
+                  </button>}
                 </div>
               </article>
             );

@@ -4,6 +4,7 @@ import * as lessons from '../netlify/functions/lessons';
 import * as enrollments from '../netlify/functions/enrollments';
 import * as quizzes from '../netlify/functions/quizzes';
 import me from '../netlify/functions/me';
+import authRouter from '../netlify/functions/auth';
 import { createHandler } from '../netlify/functions/middleware/handler';
 import { AuthError, ForbiddenError } from '../netlify/functions/middleware/auth';
 
@@ -22,12 +23,12 @@ beforeEach(() => {
 });
 
 describe('Modern Netlify function exports', () => {
-  it('returns an empty public identity without changing the protected profile response', async () => {
-    const optional = await me(request('/api/auth/me?optional=1'), context);
+  it.each([me, authRouter])('returns an empty public identity while protecting the required profile', async serve => {
+    const optional = await serve(request('/api/auth/me?optional=1'), context);
     expect(optional.status).toBe(200);
     expect((await optional.json()).data).toEqual({ user: null, roles: [] });
     expect(optional.headers.get('Cache-Control')).toContain('no-store');
-    expect((await me(request('/api/auth/me'), context)).status).toBe(401);
+    expect((await serve(request('/api/auth/me'), context)).status).toBe(401);
     expect(mocks.getSession).not.toHaveBeenCalled();
     expect(mocks.select).not.toHaveBeenCalled();
   });

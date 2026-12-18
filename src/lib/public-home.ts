@@ -1,4 +1,3 @@
-import type { ScheduleItem } from '../mock/publicData';
 import { scheduleStreamUrl } from '../../shared/schedule-stream';
 
 import { validAgendaDate } from '../../shared/upcoming-agenda';
@@ -13,7 +12,7 @@ export function formatAgendaDate(date: string) {
   return parsed ? agendaDateLabel.format(parsed) : date;
 }
 
-export function getAgendaStream(schedule: { status?: ScheduleItem['status']; isLiveStream?: boolean | null; streamUrl?: string | null }) {
+export function getAgendaStream(schedule: { status?: string; isLiveStream?: boolean | null; streamUrl?: string | null }) {
   return schedule.status === 'Dibatalkan' || schedule.status === 'Diundur' ? undefined : scheduleStreamUrl(schedule);
 }
 

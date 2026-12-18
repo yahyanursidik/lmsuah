@@ -22,6 +22,9 @@ vi.mock('@refinedev/core', () => ({
   useDelete: () => ({ mutate: vi.fn(), mutation: { isPending: false } }),
 }));
 vi.mock('../src/components/public/KnowledgeJourney', () => ({ KnowledgeJourney: () => null }));
+vi.mock('../src/lib/useHomeData', () => ({
+  useHomeData: () => ({ data: { programs: state.programs, agenda: [], venues: [], settings: { showPublicSchedule: true } } }),
+}));
 beforeEach(() => { cleanup(); state.create.mockReset(); state.update.mockReset(); });
 const show = (node: React.ReactNode) => render(<MemoryRouter>{node}</MemoryRouter>);
 

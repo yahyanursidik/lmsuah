@@ -68,6 +68,11 @@ vi.mock("@refinedev/core", () => ({
 vi.mock("../src/components/public/KnowledgeJourney", () => ({
   KnowledgeJourney: () => null,
 }));
+vi.mock("../src/lib/useHomeData", () => ({
+  useHomeData: () => ({
+    data: { programs: [{ id: "program-1", title: "Program tanpa sampul" }], agenda: [], venues: [state.venue], settings: { showPublicSchedule: true } },
+  }),
+}));
 afterEach(cleanup);
 beforeEach(() => {
   state.create.mockReset();
@@ -76,6 +81,16 @@ beforeEach(() => {
 });
 
 describe("Image coverage across public, participant and admin pages", () => {
+  it("falls back to the full illustration if a responsive asset fails", () => {
+    const { container } = render(<MemoryRouter><HomePage /></MemoryRouter>);
+    const art = container.querySelector<HTMLImageElement>("img.home-art")!;
+    expect(art.srcset).toContain("/majelis-ilmu-768.webp 768w");
+    fireEvent.error(art);
+    expect(art.hasAttribute("srcset")).toBe(false);
+    expect(art.getAttribute("src")).toBe("/majelis-ilmu-768.webp");
+    fireEvent.error(art);
+    expect(container.querySelector("img.home-art")?.getAttribute("src")).toBe("/majelis-ilmu.webp");
+  });
   it.each([HomePage, ProgramsPage])(
     "uses a clear program placeholder without requesting absent covers in %s",
     (Page) => {

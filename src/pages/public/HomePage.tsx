@@ -1,18 +1,20 @@
-import { useState, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useGetIdentity, useList } from '@refinedev/core';
-import { ArrowRight, BookOpen, CalendarDays, Clock3, ExternalLink, MapPin, Search } from 'lucide-react';
+import { ArrowRight, BookOpen, Clock3, ExternalLink, MapPin } from 'lucide-react';
 import { programCategoryLabel } from '../../../shared/program-category';
 import { AppImage } from '../../components/ui/AppImage';
 import { SEOHead } from '../../components/public/SEOHead';
 import { KnowledgeJourney } from '../../components/public/KnowledgeJourney';
 import { getVenueFallbackImage } from '../../lib/image-source';
-import { catalogSearchPath, getAgendaStream, getUpcomingAgenda, PUBLIC_SEARCH_LIMIT } from '../../lib/public-home';
+import { catalogSearchPath, getAgendaStream, getUpcomingAgenda } from '../../lib/public-home';
 import { agendaDateText, agendaTimeText } from '../../lib/public-discovery';
 import { isAdminRole } from '../../providers/authProvider';
 import { usePublicAccess } from '@/lib/portal-settings';
-import type { ScheduleItem, Venue } from '../../mock/publicData';
-import type { PublicProgramSummary } from '../../types';
+import { useHomeData } from '../../lib/useHomeData';
+import type { HomeAgenda } from '../../../shared/home-data';
+import { HomeLead } from './HomeLead';
+import { homeArt, homeArtSources } from './home-art';
 import './home-page.css';
 
 type HomeQuery = { isLoading: boolean; isError: boolean; isFetching?: boolean; refetch: () => unknown };
@@ -32,37 +34,29 @@ function SectionState({ query, label, empty }: { query: HomeQuery; label: string
 
 export function HomePage() {
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
   const { data: user } = useGetIdentity<{ id: string; role?: string }>();
   const isAdmin = isAdminRole(user?.role);
-  const isParticipant = !!user && !isAdmin;
+  const isParticipant = !!user && user.role !== 'guest' && !isAdmin;
   const { scheduleRestricted } = usePublicAccess();
   const catalog = isParticipant ? '/belajar/katalog' : '/programs';
   const schedulePath = isParticipant ? '/belajar/jadwal' : '/schedules';
   const venuePath = isParticipant ? '/belajar/lokasi' : '/venues';
 
-  const { query: programsQuery, result: programsResult } = useList<PublicProgramSummary>({
-    resource: 'programs', pagination: { currentPage: 1, pageSize: 4, mode: 'server' },
-    filters: [{ field: 'status', operator: 'eq', value: 'published' }],
-    sorters: [{ field: 'updatedAt', order: 'desc' }],
-  });
-  const { query: schedulesQuery, result: schedulesResult } = useList<ScheduleItem>({
+  const home = useHomeData();
+  const needsPrivateAgenda = !!user && user.role !== 'guest' && home.data?.settings.showPublicSchedule === false;
+  const { query: schedulesQuery, result: schedulesResult } = useList<HomeAgenda>({
     resource: 'schedules', pagination: { mode: 'server', currentPage: 1, pageSize: 2 },
     filters: [{ field: 'preview', operator: 'eq', value: 'home' }],
-    queryOptions: { enabled: !scheduleRestricted },
-  });
-  const { query: venuesQuery, result: venuesResult } = useList<Venue>({
-    resource: 'venues', pagination: { mode: 'server', currentPage: 1, pageSize: 3 },
-    filters: [{ field: 'status', operator: 'eq', value: 'active' }, { field: 'preview', operator: 'eq', value: 'home' }],
+    queryOptions: { enabled: needsPrivateAgenda },
   });
 
-  const [featured, ...otherPrograms] = (programsResult?.data || []).slice(0, 4);
-  const agendas = getUpcomingAgenda(schedulesResult?.data || []).slice(0, 2);
-  const venues = venuesResult?.data || [];
-  const venueNames = new Map(venues.map(venue => [venue.id, venue.name]));
+  const [featured, ...otherPrograms] = home.data?.programs || [];
+  const agendas = getUpcomingAgenda(needsPrivateAgenda ? schedulesResult.data : home.data?.agenda || []);
+  const venues = home.data?.venues || [];
 
   function searchPrograms(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const search = String(new FormData(event.currentTarget).get('q') ?? '');
     navigate(catalogSearchPath(catalog, search));
   }
 
@@ -70,27 +64,10 @@ export function HomePage() {
     <div className="home-page">
       <SEOHead title="Beranda Majelis Ilmu" description="Pelajari kajian kitab dan temukan jadwal majelis Ustadz Abu Haidar As-Sundawy hafizhahullah." />
 
-      <section className="home-lead" aria-labelledby="home-title">
-        <div className="home-intro">
-          <h1 id="home-title">Kajian kitab,<br /> <span>setahap demi setahap.</span></h1>
-          <p className="home-teacher">Bersama Ustadz Abu Haidar As-Sundawy <span>hafizhahullah</span></p>
-          <form className="home-search" role="search" onSubmit={searchPrograms}>
-            <label className="sr-only" htmlFor="home-search">Cari judul kajian atau kitab</label>
-            <Search size={19} aria-hidden="true" />
-            <input id="home-search" type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={PUBLIC_SEARCH_LIMIT} placeholder="Cari judul atau kitab" />
-            <button type="submit">Cari</button>
-          </form>
-          <div className="home-intro-actions">
-            <Link className="home-action home-action--link" to={user ? (isAdmin ? '/admin' : '/dashboard') : catalog}>
-              <BookOpen size={18} aria-hidden="true" />{user ? (isAdmin ? 'Buka portal admin' : 'Lanjut belajar') : 'Jelajahi program'}
-            </Link>
-            <Link className="home-action home-action--link" to={schedulePath}>
-              <CalendarDays size={18} aria-hidden="true" /> Lihat jadwal
-            </Link>
-          </div>
-        </div>
-        <AppImage className="home-art" src="/majelis-ilmu.webp" alt="" width={1280} height={853} loading="eager" fetchPriority="high" />
-      </section>
+      <HomeLead artwork={<AppImage {...homeArt} sources={homeArtSources} fallbackSrc="/majelis-ilmu.webp" />}
+        catalog={catalog} schedulePath={schedulePath} onSearch={searchPrograms}
+        primaryPath={isAdmin ? '/admin' : isParticipant ? '/dashboard' : catalog}
+        primaryLabel={isAdmin ? 'Buka portal admin' : isParticipant ? 'Lanjut belajar' : 'Jelajahi program'} />
 
         {!scheduleRestricted && <section className="home-agenda" aria-labelledby="home-agenda-title">
           <div className="home-section-heading">
@@ -101,7 +78,7 @@ export function HomePage() {
             <ul className="home-agenda-list">
               {agendas.map(agenda => {
                 const stream = getAgendaStream(agenda);
-                const venue = venueNames.get(agenda.venueId) || agenda.venueName;
+                const venue = agenda.venueName || venues.find(place => place.id === agenda.venueId)?.name;
                 return <li key={agenda.id}>
                   <time dateTime={agenda.date} className="home-date" aria-label={agendaDateText(agenda.date)}>
                     <strong>{agenda.date.slice(-2)}</strong>
@@ -121,7 +98,7 @@ export function HomePage() {
                 </li>;
               })}
             </ul>
-          ) : <SectionState query={schedulesQuery} label="agenda" empty="Belum ada agenda mendatang." />}
+          ) : <SectionState query={needsPrivateAgenda ? schedulesQuery : home} label="agenda" empty="Belum ada agenda mendatang." />}
         </section>}
 
       <div className="home-learning">
@@ -152,7 +129,7 @@ export function HomePage() {
                 </li>)}
               </ul>}
             </div>
-          ) : <SectionState query={programsQuery} label="program kajian" empty="Belum ada program yang diterbitkan." />}
+          ) : <SectionState query={home} label="program kajian" empty="Belum ada program yang diterbitkan." />}
         </section>
         <KnowledgeJourney catalog={catalog} isParticipant={isParticipant} isAdmin={isAdmin} />
       </div>
@@ -170,11 +147,11 @@ export function HomePage() {
               <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </li>)}
-        </ul> : <SectionState query={venuesQuery} label="lokasi majelis" empty="Belum ada lokasi majelis yang tersedia." />}
+        </ul> : <SectionState query={home} label="lokasi majelis" empty="Belum ada lokasi majelis yang tersedia." />}
       </section>
 
       <section className="home-profile" aria-labelledby="home-profile-title">
-        <AppImage src="/logo-abu-haidar.jpg" kind="brand" alt="" width="52" height="52" className="home-profile-logo" />
+        <AppImage src="/logo-abu-haidar-112.webp" kind="brand" alt="" width="52" height="52" className="home-profile-logo" />
         <h2 id="home-profile-title">Ustadz Abu Haidar As-Sundawy</h2>
         <Link className="home-action home-action--link" to="/speaker">Profil pemateri <ArrowRight size={16} aria-hidden="true" /></Link>
       </section>

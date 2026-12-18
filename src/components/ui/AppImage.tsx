@@ -13,9 +13,10 @@ type AppImageProps = Omit<
   alt: string;
   fallbackSrc?: string;
   kind?: ImageKind;
+  sources?: readonly { src: string; width: number }[];
 };
 
-export function AppImage({ src, fallbackSrc, ...props }: AppImageProps) {
+export function AppImage({ src, fallbackSrc, sources, ...props }: AppImageProps) {
   const candidates = [
     ...new Set(
       [normalizeImageSource(src), normalizeImageSource(fallbackSrc)].filter(
@@ -23,11 +24,17 @@ export function AppImage({ src, fallbackSrc, ...props }: AppImageProps) {
       ),
     ),
   ];
-  // Reset failures when the actual source changes, including after editing or switching accounts.
+  const srcSet = sources?.flatMap(source => {
+    const src = normalizeImageSource(source.src);
+    return src && Number.isInteger(source.width) && source.width > 0 ? [src + ' ' + source.width + 'w'] : [];
+  }).join(', ');
+
+  // Reset image errors when the source changes after editing or switching accounts.
   return (
     <ImageContent
-      key={JSON.stringify(candidates)}
+      key={JSON.stringify([candidates, srcSet])}
       candidates={candidates}
+      srcSet={srcSet}
       {...props}
     />
   );
@@ -45,11 +52,14 @@ function ImageContent({
   decoding = "async",
   onError,
   onLoad,
+  srcSet,
   ...props
-}: Omit<AppImageProps, "src" | "fallbackSrc"> & { candidates: string[] }) {
+}: Omit<AppImageProps, "src" | "fallbackSrc" | "sources"> & { candidates: string[]; srcSet?: string }) {
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [useResponsive, setUseResponsive] = useState(true);
   const source = candidates[index];
+  const responsiveSource = index === 0 && useResponsive ? srcSet : undefined;
   if (!source) {
     const Icon =
       kind === "program"
@@ -94,6 +104,7 @@ function ImageContent({
       {...props}
       key={source}
       src={source}
+      srcSet={responsiveSource || undefined}
       alt={alt}
       width={width}
       height={height}
@@ -107,7 +118,8 @@ function ImageContent({
         onLoad?.(event);
       }}
       onError={(event) => {
-        setIndex((current) => current + 1);
+        if (responsiveSource) setUseResponsive(false);
+        else setIndex((current) => current + 1);
         setLoaded(false);
         onError?.(event);
       }}

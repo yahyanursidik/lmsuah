@@ -13,6 +13,7 @@ vi.mock('@refinedev/core', () => ({
   useOne: () => ({ result: undefined, query: { isLoading: false, isError: false } }),
 }));
 vi.mock('../src/providers/authProvider', () => ({ isAdminRole: () => false }));
+vi.mock('../src/lib/useHomeData', () => ({ useHomeData: () => ({ data: undefined }) }));
 vi.mock('../src/lib/useLearningData', () => ({ useLearningData: () => ({ enrollments: [], progress: [], loading: false, pending: false, error: '' }) }));
 beforeEach(() => { state.schedules = [{ id: 'fixture', title: 'Kajian fixture', type: 'Rutin', status: 'Rutin', day: 'Kamis', date: '2026-10-22', isLiveStream: true, streamUrl: 'https://youtube.com/@tarbiyahSUnnah' }]; });
 afterEach(cleanup);

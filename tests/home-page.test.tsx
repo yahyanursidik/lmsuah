@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   errors: new Set<string>(),
   refetch: vi.fn(),
   calls: vi.fn(),
+  showPublicSchedule: true,
   programs: [
     { id: 'fiqih', title: 'Kajian Ibadah', bookTitle: 'Bulughul Maram', category: 'Fiqih', status: 'published' },
     { id: 'tafsir', title: 'Tafsir Pilihan', category: 'Tafsir', status: 'published' },
@@ -47,9 +48,19 @@ vi.mock('@refinedev/core', () => ({
   }),
 }));
 vi.mock('../src/lib/useLearningData', () => ({ useLearningData: () => ({ enrollments: [], progress: [], loading: false, pending: false, error: '' }) }));
+vi.mock('../src/lib/useHomeData', () => ({
+  useHomeData: () => ({
+    data: state.errors.has('home') || state.loading.has('home') ? undefined : {
+      programs: state.programs, agenda: state.showPublicSchedule ? state.schedules : [], venues: state.venues,
+      settings: { showPublicSchedule: state.showPublicSchedule },
+    },
+    isLoading: state.loading.has('home'), isError: state.errors.has('home'), refetch: state.refetch,
+  }),
+}));
 
 beforeEach(() => {
   state.identity = undefined;
+  state.showPublicSchedule = true;
   state.loading.clear();
   state.errors.clear();
   state.calls.mockClear();
@@ -72,13 +83,9 @@ function renderJourney(path = '/') {
 }
 
 describe('Homepage discovery and learning journeys', () => {
-  it('requests bounded published programs, never loading the lesson archive', () => {
+  it('uses the public home response without fetching separate lists for a guest', () => {
     renderJourney();
-    expect(state.calls).toHaveBeenCalledWith(expect.objectContaining({
-      resource: 'programs', pagination: { currentPage: 1, pageSize: 4, mode: 'server' },
-      filters: [{ field: 'status', operator: 'eq', value: 'published' }],
-    }));
-    expect(state.calls.mock.calls.some(([options]) => options.resource === 'lessons')).toBe(false);
+    expect(state.calls.mock.calls.every(([options]) => options.resource === 'schedules' && !options.queryOptions?.enabled)).toBe(true);
     expect(screen.getByRole('link', { name: /Lihat kurikulum/ }).getAttribute('href')).toBe('/programs/fiqih');
     expect(screen.getByRole('link', { name: /Daftar sebagai peserta/ }).getAttribute('href')).toBe('/register');
   });
@@ -96,16 +103,31 @@ describe('Homepage discovery and learning journeys', () => {
     expect(screen.getByRole('heading', { name: 'Tafsir Pilihan' })).toBeDefined();
   });
 
-  it('shows independent loading and retry without mock results', () => {
-    state.loading.add('schedules');
-    state.errors.add('programs');
+  it('shows loading and retry when the public home response is unavailable', () => {
+    state.loading.add('home');
+    const loading = renderJourney();
+    expect(screen.getByText('Memuat agenda…')).toBeDefined();
+    expect(screen.getByText('Memuat program kajian…')).toBeDefined();
+    loading.unmount();
+    state.loading.clear();
+    state.errors.add('home');
     renderJourney();
-    expect(screen.getByRole('status').textContent).toContain('Memuat agenda');
-    expect(screen.getByRole('alert').textContent).toContain('Program kajian belum dapat dimuat');
+    expect(screen.getByText('Program kajian belum dapat dimuat.')).toBeDefined();
     expect(screen.queryByRole('link', { name: /Lihat kurikulum/ })).toBeNull();
-    expect(screen.getByRole('link', { name: /Masjid Uji/ })).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Program kajian' })).getByRole('button', { name: 'Coba lagi' }));
     expect(state.refetch).toHaveBeenCalledOnce();
+  });
+
+  it('loads the private agenda only for an identified member when public schedules are off', () => {
+    state.showPublicSchedule = false;
+    const guest = renderJourney();
+    expect(state.calls).toHaveBeenLastCalledWith(expect.objectContaining({ resource: 'schedules', queryOptions: { enabled: false } }));
+    expect(screen.queryByText('Pertemuan pekanan')).toBeNull();
+    guest.unmount();
+    state.identity = { id: 'member', role: 'participant' };
+    renderJourney();
+    expect(state.calls).toHaveBeenLastCalledWith(expect.objectContaining({ resource: 'schedules', queryOptions: { enabled: true } }));
+    expect(screen.getByRole('link', { name: 'Pertemuan pekanan' })).toBeDefined();
   });
 
   it('keeps the speaker profile available without inventing programs when the API fails', () => {
